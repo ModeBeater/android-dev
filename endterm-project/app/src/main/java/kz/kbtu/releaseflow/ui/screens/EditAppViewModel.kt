@@ -18,6 +18,7 @@ data class EditAppUiState(
     val bundleId: String = "",
     val packageName: String = "",
     val githubRepo: String = "",
+    val ciProject: String = "",
     val saving: Boolean = false,
     val saved: Boolean = false,
     val error: String? = null,          // from the repository (e.g. duplicate name)
@@ -36,8 +37,12 @@ data class EditAppUiState(
             !githubRepo.trim().removePrefix("https://github.com/").trim('/').matches(Regex("""[\w.-]+/[\w.-]+"""))
         ) "Use the form owner/name" else null
 
+    val ciProjectError: String?
+        get() = if (ciProject.isNotBlank() && !ciProject.trim().trim('/').matches(Regex("""\d+|[\w.-]+(/[\w.-]+)+"""))) "Use group/name or the numeric id" else null
+
     val canSave: Boolean
-        get() = loaded && !saving && nameError == null && bundleIdError == null && packageNameError == null && githubRepoError == null
+        get() = loaded && !saving && nameError == null && bundleIdError == null && packageNameError == null &&
+            githubRepoError == null && ciProjectError == null
 }
 
 /**
@@ -60,7 +65,14 @@ class EditAppViewModel(
             val app = repository.app(appId)
             if (app != null) {
                 _uiState.update {
-                    it.copy(loaded = true, name = app.name, bundleId = app.bundleId, packageName = app.packageName, githubRepo = app.githubRepo ?: "")
+                    it.copy(
+                        loaded = true,
+                        name = app.name,
+                        bundleId = app.bundleId,
+                        packageName = app.packageName,
+                        githubRepo = app.githubRepo ?: "",
+                        ciProject = app.ciProject ?: "",
+                    )
                 }
             } else {
                 _uiState.update { it.copy(error = "App #$appId does not exist") }
@@ -72,6 +84,7 @@ class EditAppViewModel(
     fun onBundleIdChange(value: String) = _uiState.update { it.copy(bundleId = value, error = null) }
     fun onPackageNameChange(value: String) = _uiState.update { it.copy(packageName = value, error = null) }
     fun onGithubRepoChange(value: String) = _uiState.update { it.copy(githubRepo = value, error = null) }
+    fun onCiProjectChange(value: String) = _uiState.update { it.copy(ciProject = value, error = null) }
 
     fun save() {
         val state = _uiState.value
@@ -79,7 +92,7 @@ class EditAppViewModel(
         _uiState.update { it.copy(saving = true) }
         viewModelScope.launch {
             try {
-                repository.updateApp(appId, state.name, state.bundleId, state.packageName, state.githubRepo)
+                repository.updateApp(appId, state.name, state.bundleId, state.packageName, state.githubRepo, state.ciProject)
                 _uiState.update { it.copy(saving = false, saved = true) }
             } catch (e: IllegalArgumentException) {
                 _uiState.update { it.copy(saving = false, error = e.message ?: "Invalid input") }

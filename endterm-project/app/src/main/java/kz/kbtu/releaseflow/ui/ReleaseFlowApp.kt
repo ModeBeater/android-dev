@@ -25,6 +25,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import kz.kbtu.releaseflow.domain.model.Platform
+import kz.kbtu.releaseflow.domain.model.TrackAction
 import kz.kbtu.releaseflow.ui.components.AppSnackbarHost
 import kz.kbtu.releaseflow.ui.components.AppTopBar
 import kz.kbtu.releaseflow.ui.components.BarItem
@@ -41,6 +43,7 @@ import kz.kbtu.releaseflow.ui.screens.EditAppScreen
 import kz.kbtu.releaseflow.ui.screens.EditReleaseScreen
 import kz.kbtu.releaseflow.ui.screens.GitHubReleasesScreen
 import kz.kbtu.releaseflow.ui.screens.NewReleaseScreen
+import kz.kbtu.releaseflow.ui.screens.PipelineScreen
 import kz.kbtu.releaseflow.ui.screens.ReleaseScreen
 import kz.kbtu.releaseflow.ui.screens.SettingsScreen
 import kz.kbtu.releaseflow.ui.screens.StatsScreen
@@ -106,6 +109,7 @@ fun ReleaseFlowApp(viewModel: ReleaseViewModel = viewModel(factory = AppViewMode
         Routes.RELEASE -> releaseArg?.version ?: "Release"
         Routes.CHECKLIST -> "Checklist"
         Routes.BUILD_LOG -> "Build log"
+        Routes.PIPELINE -> "Pipeline"
         else -> "ReleaseFlow"
     }
     // Where the screen came from — shown as a quiet line under the title on detail screens.
@@ -119,6 +123,7 @@ fun ReleaseFlowApp(viewModel: ReleaseViewModel = viewModel(factory = AppViewMode
         Routes.RELEASE -> releaseArg?.appName ?: "Release"
         Routes.CHECKLIST -> releaseArg?.let { "${it.appName} ${it.version}" } ?: "Release"
         Routes.BUILD_LOG -> releaseArg?.let { "${it.appName} ${it.version}" } ?: "Release"
+        Routes.PIPELINE -> releaseArg?.let { "${it.appName} ${it.version}" } ?: "Release"
         else -> null
     }
 
@@ -261,8 +266,12 @@ fun ReleaseFlowApp(viewModel: ReleaseViewModel = viewModel(factory = AppViewMode
                         state = state,
                         releaseId = releaseId,
                         onAction = { platform, action, percent -> viewModel.runAction(releaseId, platform, action, percent) },
+                        onStartBuild = { platform, ref, trigger -> viewModel.startBuild(releaseId, platform, ref, trigger) },
+                        gitLabDefaultRef = state.gitLab.defaultRef,
+                        gitLabCanTrigger = state.gitLab.canTrigger,
                         onOpenChecklist = { navController.navigate(Routes.checklist(releaseId)) },
                         onOpenLog = { platform -> navController.navigate(Routes.buildLog(releaseId, platform)) },
+                        onOpenPipeline = { platform -> navController.navigate(Routes.pipeline(releaseId, platform)) },
                         onEdit = { navController.navigate(Routes.editRelease(releaseId)) },
                         onDelete = {
                             // Leave the screen first, then delete; the lists behind it update through the Flow.
@@ -296,6 +305,23 @@ fun ReleaseFlowApp(viewModel: ReleaseViewModel = viewModel(factory = AppViewMode
                     ),
                 ) {
                     BuildLogScreen()
+                }
+
+                composable(
+                    route = Routes.PIPELINE,
+                    arguments = listOf(
+                        navArgument(Routes.RELEASE_ID_ARG) { type = NavType.IntType },
+                        navArgument(Routes.PLATFORM_ARG) { type = NavType.StringType },
+                    ),
+                ) { entry ->
+                    val releaseId = entry.arguments?.getInt(Routes.RELEASE_ID_ARG) ?: return@composable
+                    val platform = entry.arguments?.getString(Routes.PLATFORM_ARG)?.let { Platform.valueOf(it) } ?: return@composable
+                    val track = state.release(releaseId)?.track(platform)
+                    PipelineScreen(
+                        processing = track?.let { state.isProcessing(it) } ?: false,
+                        onCheckCi = { viewModel.runAction(releaseId, platform, TrackAction.CheckCi) },
+                        onShowMessage = { text -> snackbarHostState.showSnackbar(text) },
+                    )
                 }
             }
 

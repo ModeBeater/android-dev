@@ -10,7 +10,9 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kz.kbtu.releaseflow.BuildConfig
 
 /** The app's settings as one immutable value; defaults apply until the user changes something. */
 data class Settings(
@@ -20,12 +22,33 @@ data class Settings(
     val storeCountry: String = "kz",
     val lastSyncAt: Long? = null,
     val lastSyncSummary: String? = null,
+    val gitLab: GitLabConfig = GitLabConfig(),
 ) {
     companion object {
         /** The choices offered on the Settings screen (WorkManager's minimum period is 15 minutes). */
         val intervals: List<Int> = listOf(15, 60, 6 * 60, 24 * 60)
         val countries: List<String> = listOf("kz", "us", "ru")
     }
+}
+
+/**
+ * Where the real CI lives. Defaults come from `local.properties` (gitignored) through
+ * `BuildConfig`, so a developer build is pre-configured without a single secret in git;
+ * whatever is typed on the Settings screen overrides them. `triggerToken` is a pipeline
+ * trigger token (starts pipelines without the `api` scope); `defaultRef` is the branch
+ * offered in the "Start build" dialog (the project's default branch when blank).
+ */
+data class GitLabConfig(
+    val host: String = BuildConfig.GITLAB_HOST,
+    val token: String = BuildConfig.GITLAB_TOKEN,
+    val triggerToken: String = BuildConfig.GITLAB_TRIGGER_TOKEN,
+    val defaultRef: String = BuildConfig.GITLAB_DEFAULT_REF,
+) {
+    val isConfigured: Boolean
+        get() = host.isNotBlank() && token.isNotBlank()
+
+    val canTrigger: Boolean
+        get() = isConfigured && triggerToken.isNotBlank()
 }
 
 /** One DataStore per process; the delegate creates the file "settings.preferences_pb" lazily. */
@@ -44,6 +67,10 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val COUNTRY = stringPreferencesKey("store_country")
         val LAST_SYNC_AT = longPreferencesKey("last_sync_at")
         val LAST_SYNC_SUMMARY = stringPreferencesKey("last_sync_summary")
+        val GITLAB_HOST = stringPreferencesKey("gitlab_host")
+        val GITLAB_TOKEN = stringPreferencesKey("gitlab_token")
+        val GITLAB_TRIGGER_TOKEN = stringPreferencesKey("gitlab_trigger_token")
+        val GITLAB_DEFAULT_REF = stringPreferencesKey("gitlab_default_ref")
     }
 
     val settings: Flow<Settings> = dataStore.data.map { prefs ->
@@ -54,7 +81,32 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             storeCountry = prefs[Keys.COUNTRY] ?: "kz",
             lastSyncAt = prefs[Keys.LAST_SYNC_AT],
             lastSyncSummary = prefs[Keys.LAST_SYNC_SUMMARY],
+            gitLab = GitLabConfig(
+                host = prefs[Keys.GITLAB_HOST] ?: BuildConfig.GITLAB_HOST,
+                token = prefs[Keys.GITLAB_TOKEN] ?: BuildConfig.GITLAB_TOKEN,
+                triggerToken = prefs[Keys.GITLAB_TRIGGER_TOKEN] ?: BuildConfig.GITLAB_TRIGGER_TOKEN,
+                defaultRef = prefs[Keys.GITLAB_DEFAULT_REF] ?: BuildConfig.GITLAB_DEFAULT_REF,
+            ),
         )
+    }
+
+    /** The current GitLab configuration (one-shot read for the data layer). */
+    suspend fun gitLab(): GitLabConfig = settings.first().gitLab
+
+    /** Saves the four GitLab fields at once (an empty field falls back to the BuildConfig default). */
+    suspend fun setGitLab(config: GitLabConfig) = dataStore.edit {
+        it[Keys.GITLAB_HOST] = config.host.trim()
+        it[Keys.GITLAB_TOKEN] = config.token.trim()
+        it[Keys.GITLAB_TRIGGER_TOKEN] = config.triggerToken.trim()
+        it[Keys.GITLAB_DEFAULT_REF] = config.defaultRef.trim()
+    }
+
+    /** Forgets what was typed in Settings; the BuildConfig defaults apply again. */
+    suspend fun clearGitLab() = dataStore.edit {
+        it.remove(Keys.GITLAB_HOST)
+        it.remove(Keys.GITLAB_TOKEN)
+        it.remove(Keys.GITLAB_TRIGGER_TOKEN)
+        it.remove(Keys.GITLAB_DEFAULT_REF)
     }
 
     suspend fun setSyncEnabled(enabled: Boolean) = dataStore.edit { it[Keys.SYNC_ENABLED] = enabled }

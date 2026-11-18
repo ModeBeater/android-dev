@@ -20,6 +20,7 @@ import kz.kbtu.releaseflow.domain.model.StoreListing
 fun ReleaseStage.toColumns(): Triple<String, String?, String?> = when (this) {
     ReleaseStage.Draft -> Triple("Draft", null, null)
     is ReleaseStage.Building -> Triple("Building", pipeline, null)
+    is ReleaseStage.BuildFailed -> Triple("BuildFailed", pipeline, reason)
     is ReleaseStage.Testing -> Triple("Testing", channel, null)
     ReleaseStage.Submitted -> Triple("Submitted", null, null)
     ReleaseStage.InReview -> Triple("InReview", null, null)
@@ -33,6 +34,7 @@ fun ReleaseStage.toColumns(): Triple<String, String?, String?> = when (this) {
 fun stageFromColumns(stage: String, detail: String?, extra: String?): ReleaseStage = when (stage) {
     "Draft" -> ReleaseStage.Draft
     "Building" -> ReleaseStage.Building(detail ?: "")
+    "BuildFailed" -> ReleaseStage.BuildFailed(detail ?: "", extra ?: "")
     "Testing" -> ReleaseStage.Testing(detail ?: "")
     "Submitted" -> ReleaseStage.Submitted
     "InReview" -> ReleaseStage.InReview
@@ -53,9 +55,9 @@ fun StageEventEntity.toDomain(): StageEvent = StageEvent(stageFromColumns(stage,
 
 // ---- apps ----------------------------------------------------------------------
 
-fun AppEntity.toDomain(): MobileApp = MobileApp(id, name, bundleId, packageName, githubRepo)
+fun AppEntity.toDomain(): MobileApp = MobileApp(id, name, bundleId, packageName, githubRepo, ciProject)
 
-fun MobileApp.toEntity(): AppEntity = AppEntity(id, name, bundleId, packageName, githubRepo)
+fun MobileApp.toEntity(): AppEntity = AppEntity(id, name, bundleId, packageName, githubRepo, ciProject)
 
 // ---- releases ------------------------------------------------------------------
 

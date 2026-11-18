@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.MaterialTheme
@@ -174,6 +175,16 @@ fun AppDetailsScreen(
                             onClick = { showLinkDialog = true },
                         )
                     }
+                    Hairline()
+                    KeyValueRow(
+                        label = "GitLab CI",
+                        caption = app.ciProject ?: "Not linked — builds are simulated",
+                        value = if (app.ciProject != null) "Edit" else "Link",
+                        valueColor = colors.accent,
+                        icon = Icons.Default.Build,
+                        iconTint = colors.textSecondary,
+                        onClick = onEdit,
+                    )
                 }
             }
 

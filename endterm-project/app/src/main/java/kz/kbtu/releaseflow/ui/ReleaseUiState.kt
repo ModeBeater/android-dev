@@ -1,5 +1,6 @@
 package kz.kbtu.releaseflow.ui
 
+import kz.kbtu.releaseflow.data.repository.GitLabConfig
 import kz.kbtu.releaseflow.domain.model.ChecklistItem
 import kz.kbtu.releaseflow.domain.model.Platform
 import kz.kbtu.releaseflow.domain.model.ReleaseStage
@@ -40,6 +41,7 @@ data class ReleaseUi(
     val id: Int,
     val appId: Int,
     val appName: String,
+    val ciProject: String?,            // the app's GitLab project: builds are real when set
     val version: String,
     val createdAt: Long,
     val plannedAt: Long?,
@@ -47,6 +49,9 @@ data class ReleaseUi(
     val tracks: List<TrackUi>,
     val checklist: List<ChecklistItem>,
 ) {
+    val hasCi: Boolean
+        get() = !ciProject.isNullOrBlank()
+
     val checklistDone: Int
         get() = checklist.count { it.done }
 
@@ -68,6 +73,7 @@ data class AppUi(
     val bundleId: String,
     val packageName: String,
     val githubRepo: String?,
+    val ciProject: String?,
     val monogram: String,
     val releases: List<ReleaseUi>,
     val listing: StoreListing?,                 // cached App Store lookup, if any
@@ -114,6 +120,7 @@ data class ReleaseUiState(
     val processing: Set<String> = emptySet(),           // TrackUi.key of tracks waiting for CI / store
     val message: UiMessage? = null,
     val navigation: NavigationEvent? = null,
+    val gitLab: GitLabConfig = GitLabConfig(),              // from Settings; decides what "Start build" offers
     val now: Long = System.currentTimeMillis(),
 ) {
     fun app(appId: Int): AppUi? = apps.firstOrNull { it.id == appId }
@@ -151,6 +158,9 @@ data class ReleaseUiState(
                     )
                     is ReleaseStage.Halted -> items += AttentionItem(
                         release.id, release.appId, title, "Rollout halted at ${stage.percent} %", AttentionItem.Severity.Problem,
+                    )
+                    is ReleaseStage.BuildFailed -> items += AttentionItem(
+                        release.id, release.appId, title, "Build failed: ${stage.reason}", AttentionItem.Severity.Problem,
                     )
                     ReleaseStage.Submitted, ReleaseStage.InReview -> {
                         val waitingMs = now - track.enteredAt

@@ -102,6 +102,18 @@ fun EditAppScreen(
                     textStyle = MonoText.large,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 )
+                Spacer(modifier = Modifier.height(4.dp))
+                AppTextField(
+                    value = state.ciProject,
+                    onValueChange = viewModel::onCiProjectChange,
+                    label = "GitLab project",
+                    placeholder = "group/name or id",
+                    enabled = state.loaded,
+                    isError = state.ciProjectError != null,
+                    supportingText = state.ciProjectError ?: "Builds run on this project's pipeline; empty = simulated CI",
+                    textStyle = MonoText.large,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                )
             }
         }
 

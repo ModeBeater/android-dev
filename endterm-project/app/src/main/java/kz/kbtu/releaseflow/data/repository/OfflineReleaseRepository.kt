@@ -21,6 +21,7 @@ import kz.kbtu.releaseflow.domain.model.StoreListing
 import kz.kbtu.releaseflow.domain.model.TrackAction
 import kz.kbtu.releaseflow.domain.service.ReleaseService
 import kz.kbtu.releaseflow.domain.service.StoreGateway
+import kz.kbtu.releaseflow.domain.service.Transition
 
 /**
  * Room-backed implementation of [ReleaseRepository]: the database is the single source of
@@ -59,18 +60,39 @@ class OfflineReleaseRepository(
 
     // ---- apps -------------------------------------------------------------------
 
-    override suspend fun addApp(name: String, bundleId: String, packageName: String, githubRepo: String?): Int {
+    override suspend fun addApp(name: String, bundleId: String, packageName: String, githubRepo: String?, ciProject: String?): Int {
         require(name.isNotBlank()) { "App name is required" }
         require(!dao.appNameExists(name.trim())) { "An app with this name already exists" }
-        val entity = AppEntity(name = name.trim(), bundleId = bundleId.trim(), packageName = packageName.trim(), githubRepo = cleanRepo(githubRepo))
+        val entity = AppEntity(
+            name = name.trim(),
+            bundleId = bundleId.trim(),
+            packageName = packageName.trim(),
+            githubRepo = cleanRepo(githubRepo),
+            ciProject = cleanCiProject(ciProject),
+        )
         return dao.insertApp(entity).toInt()
     }
 
-    override suspend fun updateApp(appId: Int, name: String, bundleId: String, packageName: String, githubRepo: String?) {
+    override suspend fun updateApp(appId: Int, name: String, bundleId: String, packageName: String, githubRepo: String?, ciProject: String?) {
         val current = requireNotNull(dao.app(appId)) { "Unknown app" }
         require(name.isNotBlank()) { "App name is required" }
         require(!dao.appNameExists(name.trim(), excludeId = appId)) { "An app with this name already exists" }
-        dao.updateApp(current.copy(name = name.trim(), bundleId = bundleId.trim(), packageName = packageName.trim(), githubRepo = cleanRepo(githubRepo)))
+        dao.updateApp(
+            current.copy(
+                name = name.trim(),
+                bundleId = bundleId.trim(),
+                packageName = packageName.trim(),
+                githubRepo = cleanRepo(githubRepo),
+                ciProject = cleanCiProject(ciProject),
+            ),
+        )
+    }
+
+    /** A GitLab project is a numeric id or a "group/name" path; blank -> null. */
+    private fun cleanCiProject(project: String?): String? {
+        val clean = project?.trim()?.trim('/')?.takeIf { it.isNotBlank() }
+        require(clean == null || clean.matches(Regex("""\d+|[\w.-]+(/[\w.-]+)+"""))) { "GitLab project must be a numeric id or group/name" }
+        return clean
     }
 
     override suspend fun updateGithubRepo(appId: Int, repo: String?) = dao.updateGithubRepo(appId, cleanRepo(repo))
@@ -129,12 +151,24 @@ class OfflineReleaseRepository(
         return transition.stage
     }
 
-    override suspend fun applyExternalAction(releaseId: Int, platform: Platform, action: TrackAction): ReleaseStage {
+    override suspend fun startBuild(releaseId: Int, platform: Platform, ref: String?, trigger: Boolean): Transition {
         val release = requireNotNull(release(releaseId)) { "Unknown release" }
-        val next = service.askGateway(release, platform, action, gateway)
+        val app = requireNotNull(app(release.appId)) { "Unknown app" }
+        val transition = service.startBuild(app, release, platform, ref, trigger, gateway)
         val track = requireNotNull(release.track(platform))
-        if (next != track.stage) dao.insertEvent(StageEvent(next, service.now()).toEntity(track.id))
-        return next
+        dao.insertEvent(StageEvent(transition.stage, service.now(), transition.note).toEntity(track.id))
+        return transition
+    }
+
+    override suspend fun applyExternalAction(releaseId: Int, platform: Platform, action: TrackAction): Transition {
+        val release = requireNotNull(release(releaseId)) { "Unknown release" }
+        val app = requireNotNull(app(release.appId)) { "Unknown app" }
+        val transition = service.askGateway(app, release, platform, action, gateway)
+        val track = requireNotNull(release.track(platform))
+        if (transition.stage != track.stage) {
+            dao.insertEvent(StageEvent(transition.stage, service.now(), transition.note).toEntity(track.id))
+        }
+        return transition
     }
 
     // ---- lifecycle --------------------------------------------------------------------

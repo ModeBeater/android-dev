@@ -32,6 +32,7 @@ data class AddAppUiState(
     val bundleId: String = "",
     val packageName: String = "",
     val githubRepo: String = "",
+    val ciProject: String = "",
     val idsEdited: Boolean = false,
     val lookup: LookupState = LookupState.Idle,
     val saving: Boolean = false,
@@ -63,6 +64,7 @@ class AddAppViewModel(
     fun onBundleIdChange(value: String) = _uiState.update { it.copy(bundleId = value, idsEdited = true, lookup = LookupState.Idle) }
     fun onPackageNameChange(value: String) = _uiState.update { it.copy(packageName = value, idsEdited = true) }
     fun onGithubRepoChange(value: String) = _uiState.update { it.copy(githubRepo = value) }
+    fun onCiProjectChange(value: String) = _uiState.update { it.copy(ciProject = value) }
 
     /** Asks the App Store about the typed bundle id; a hit fills the name. */
     fun lookUp() {
@@ -99,7 +101,7 @@ class AddAppViewModel(
         _uiState.update { it.copy(saving = true) }
         viewModelScope.launch {
             try {
-                val id = releaseRepository.addApp(state.name, state.bundleId, state.packageName, state.githubRepo)
+                val id = releaseRepository.addApp(state.name, state.bundleId, state.packageName, state.githubRepo, state.ciProject)
                 // Keep the lookup result: the details screen then shows the store card right away.
                 (state.lookup as? LookupState.Found)?.let { releaseRepository.saveListing(it.listing.copy(appId = id)) }
                 withTimeoutOrNull(2_000) { releaseRepository.data.first { data -> data.apps.any { it.id == id } } }

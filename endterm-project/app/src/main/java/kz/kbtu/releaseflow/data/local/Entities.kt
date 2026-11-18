@@ -25,6 +25,7 @@ data class AppEntity(
     val bundleId: String,
     val packageName: String,
     val githubRepo: String? = null,
+    val ciProject: String? = null,     // GitLab project id or "group/name"
 )
 
 @Entity(

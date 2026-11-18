@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -5,6 +7,24 @@ plugins {
     alias(libs.plugins.kotlin.serialization)   // @Serializable DTOs for Retrofit
     alias(libs.plugins.ksp)                    // Room annotation processing
 }
+
+/*
+ * Secrets never go into git. `local.properties` (gitignored, next to settings.gradle.kts)
+ * may hold the GitLab connection; each key is optional and defaults to "":
+ *
+ *   gitlab.host=https://gitlab.example.com
+ *   gitlab.token=glpat-...            # personal access token, scope read_api (or api)
+ *   gitlab.trigger_token=glptt-...    # Settings → CI/CD → Pipeline trigger tokens
+ *   gitlab.default_ref=develop
+ *
+ * They surface as BuildConfig.GITLAB_* and are the defaults of the Settings screen.
+ */
+val localProperties = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+
+fun localProperty(key: String): String = (localProperties.getProperty(key) ?: "").trim()
 
 android {
     namespace = "kz.kbtu.releaseflow"
@@ -16,6 +36,11 @@ android {
         targetSdk = 35
         versionCode = 2
         versionName = "2.0"
+
+        buildConfigField("String", "GITLAB_HOST", "\"${localProperty("gitlab.host")}\"")
+        buildConfigField("String", "GITLAB_TOKEN", "\"${localProperty("gitlab.token")}\"")
+        buildConfigField("String", "GITLAB_TRIGGER_TOKEN", "\"${localProperty("gitlab.trigger_token")}\"")
+        buildConfigField("String", "GITLAB_DEFAULT_REF", "\"${localProperty("gitlab.default_ref")}\"")
     }
 
     buildTypes {
@@ -39,7 +64,7 @@ android {
 
     buildFeatures {
         compose = true
-        buildConfig = true   // BuildConfig.DEBUG switches the HTTP logging interceptor
+        buildConfig = true   // BuildConfig.DEBUG and the GITLAB_* defaults from local.properties
     }
 }
 

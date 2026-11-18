@@ -27,8 +27,9 @@ screens and the design system on in-memory data. Part 2 turns it into a complete
 | **Apps and releases CRUD** (new) | Create, edit and delete apps and releases through forms with validation (unique name / version, bundle-id and date formats); deletions ask for confirmation and cascade through the database. |
 | **New app with lookup** (new) | Type a bundle id, tap **Look up**: the iTunes API fills the name and shows the listing before the app is saved. Unknown ids are a state, not an error ("Not on the App Store"). |
 | **GitHub releases** (new) | Link a public repository to an app and browse its releases (tag, name, date, author, pre-release/draft, assets and downloads, notes) with pull-to-refresh. **Track 7.60.0** imports a release as a tracked release; already-tracked versions link to their release. |
-| **Live build log** (new) | While a track is *Building*, a WebSocket connection streams the pipeline's log lines; a line can be pushed through the socket by hand. |
-| **Settings** (new) | Background sync on/off and interval, App Store storefront (KZ/US/RU), notifications (asks for the Android 13 permission), **Sync now** with the live WorkManager status and the last sync summary, reset of the demo data. |
+| **Real CI: GitLab pipelines** (new) | An app can be linked to a GitLab project (`group/name` or id). **Start build** then starts a real pipeline on a chosen branch (pipeline trigger token) or attaches the track to the branch's latest pipeline; **Check CI status** reads the pipeline and its jobs and maps them onto the workflow (*Building → Testing* when `deploy:mobile:<platform>:*` succeeded, *Build failed* when a job went red, with the reason). The **Pipeline** screen shows status, jobs (manual ones can be run) and the live job log, polled every 4 s while something runs; the background worker applies pipeline results and notifies. Apps without a project keep the deterministic simulation. |
+| **Live build log** (new) | While a simulated track is *Building*, a WebSocket connection streams the pipeline's log lines; a line can be pushed through the socket by hand. |
+| **Settings** (new) | Background sync on/off and interval, App Store storefront (KZ/US/RU), notifications (asks for the Android 13 permission), **Sync now** with the live WorkManager status and the last sync summary, the **GitLab CI** connection (host, tokens as password fields, default branch, *Test connection*), reset of the demo data. |
 | **Dashboard, statistics** (Part 1 + ) | The attention list now also shows store versions that are newer than anything tracked. |
 
 ## Screens and navigation
@@ -36,7 +37,8 @@ screens and the design system on in-memory data. Part 2 turns it into a complete
 ```
 Overview ──────────── release/{id} ──┬── release/{id}/checklist
                                      ├── release/{id}/edit
-Apps ──┬─ apps/new ──► app/{id}      └── release/{id}/log/{platform}   (WebSocket)
+                                     ├── release/{id}/pipeline/{platform} (REST: GitLab, polled)
+Apps ──┬─ apps/new ──► app/{id}      └── release/{id}/log/{platform}   (WebSocket, simulation)
        └─ app/{id} ──┬── app/{id}/edit
                      ├── app/{id}/new ──► release/{id}
                      ├── app/{id}/github                              (REST: GitHub)
@@ -87,15 +89,58 @@ preferences. *Build log:* the pipeline steps streamed back over an OkHttp WebSoc
 ./gradlew installDebug
 ```
 
-The first launch seeds the database: three fictional apps with six releases in different states and one
+The first launch seeds the database: three fictional apps with six releases in different states, one
 real open-source app (**Signal**, `org.whispersystems.signal`, `signalapp/Signal-Android`) so that the App
-Store lookup and the GitHub list show live data.
+Store lookup and the GitHub list show live data, and **Prosper Business** — a real app whose builds run on
+the team's GitLab (`prosper-business/mobile-application`); see *Connecting a real pipeline* below.
 
 Suggested walk-through: **Apps → Signal → Refresh** (REST call, listing appears and is cached) →
 **GitHub releases** (list from the API, pull to refresh, *Track* the newest tag) → the new release
 opens from the app → **Start build → Live build log** (WebSocket) → **Settings → Sync now** (WorkManager
 runs, status changes `ENQUEUED → RUNNING → SUCCEEDED`, a notification arrives) → kill the app and reopen:
 everything is still there (Room). Then **Apps → New app**, type `ph.telegra.Telegraph`, **Look up**.
+
+With a GitLab connection configured: **Apps → Prosper Business → 1.3.0 → Start build** (iOS) → choose
+the branch, **Run pipeline** → the track is *Building #id* → **Pipeline #id · jobs and log** (status, jobs,
+log polled live; **Run** on the manual build job) → **Update release stage** / **Check CI status** → the
+track moves to *Testing (TestFlight)* or *Build failed* with the job that went red.
+
+### Connecting a real pipeline (GitLab CI)
+
+Nothing secret is in the repository. The app reads the GitLab connection from two places, in this order:
+
+1. **Settings → GitLab CI** in the app (stored in DataStore on the device).
+2. **`local.properties`** next to `settings.gradle.kts` (gitignored, so each developer has their own). The
+   values become `BuildConfig.GITLAB_*` and are the defaults of the Settings form:
+
+   ```properties
+   gitlab.host=https://gitlab.example.com
+   gitlab.token=glpat-…            # Personal access token, scope read_api (api to run manual jobs)
+   gitlab.trigger_token=glptt-…    # Project → Settings → CI/CD → Pipeline trigger tokens (optional)
+   gitlab.default_ref=feature/pb-123
+   ```
+
+What each token allows: `read_api` is enough to follow pipelines and read job logs; starting a pipeline
+goes through the **trigger token** (`POST /projects/:id/trigger/pipeline`) so the personal token never
+needs write scopes; **Run** on a manual job (`POST /jobs/:id/play`) needs the `api` scope and otherwise
+fails with a clear message. The host must be reachable over HTTPS with a valid certificate from the
+phone or emulator (a VPN, if the instance is internal).
+
+How a pipeline maps onto the release workflow (the ProsperPay `.gitlab-ci.yml`: tests run automatically,
+`build:mobile:<platform>:<flavor>` is a **manual** job, `deploy:mobile:<platform>:<flavor>` runs after it):
+
+| Pipeline | Track |
+| --- | --- |
+| a test / build / deploy job of this platform failed or was canceled | **Build failed** (job name) |
+| build job is `manual` | *Building* — "waiting for the manual job … run it from the pipeline screen" |
+| a job is running | *Building* — "running: unit_widget_tests" |
+| `deploy:mobile:<platform>:*` succeeded | **Testing** (TestFlight / Internal testing) |
+| pipeline on a branch without mobile jobs (`develop`) | *Building* — explains the branch rules |
+
+Decision logic: `CiStoreGateway.interpret(...)` — pure, testable without the network. Everything else
+of the integration: `data/remote/GitLabApi.kt` (Retrofit), `data/repository/CiRepository.kt`
+(`GitLabCiRepository`), `CiStoreGateway` (the production `StoreGateway`; the simulation stays the
+fallback), `ui/screens/PipelineScreen.kt` + `PipelineViewModel.kt`, the GitLab card in `SettingsScreen`.
 
 ## Architecture
 
@@ -106,7 +151,9 @@ everything is still there (Room). Then **Apps → New app**, type `ph.telegra.Te
 │     screens/*  components/*            │◄──│ StoreRepository ◄─ NetworkStore-      │◄──│ Release, Track │
 │ ReleaseViewModel (shared)              │   │   Repository ── Retrofit: iTunes,     │   │ ReleaseService │
 │ AddApp / AppDetails / GitHubReleases / │   │   GitHub · BuildLogSocket (WebSocket) │   │ ReleaseStats   │
-│ BuildLog / Settings ViewModels         │   │ SettingsRepository ── DataStore       │   │ StoreGateway   │
+│ BuildLog / Pipeline / Settings VMs     │   │ CiRepository ◄─ GitLabCiRepository    │   │ StoreGateway   │
+│                                        │   │   ── Retrofit: GitLab API v4          │   │   ◄─ CiStore-  │
+│                                        │   │ SettingsRepository ── DataStore       │   │      Gateway   │
 │ AppViewModelProvider (factory)         │   │ work/: StoreSyncWorker, SyncScheduler │   └────────────────┘
 └────────────────────────────────────────┘   └───────────────────────────────────────┘
                  ▲                                            ▲
@@ -126,9 +173,15 @@ everything is still there (Room). Then **Apps → New app**, type `ph.telegra.Te
   (Room); `StoreRepository` ← `NetworkStoreRepository` (Retrofit, caches listings in Room);
   `SettingsRepository` (DataStore). Network errors propagate as `IOException` / `HttpException` and
   are turned into UI states by the ViewModels.
-- **Network** (`data/remote/`): one `OkHttpClient` (timeouts, logging in debug, User-Agent), two
-  Retrofit instances, `@Serializable` DTOs with defaults and `ignoreUnknownKeys`, and `BuildLogSocket`,
-  a WebSocket wrapped in a `callbackFlow` that closes the socket when the collector is cancelled.
+- **Network** (`data/remote/`): one `OkHttpClient` (timeouts, logging in debug, User-Agent), Retrofit
+  instances per base URL (iTunes, GitHub, and one per GitLab host with a `PRIVATE-TOKEN` interceptor
+  that reads the token from Settings on every request), `@Serializable` DTOs with defaults and
+  `ignoreUnknownKeys`, and `BuildLogSocket`, a WebSocket wrapped in a `callbackFlow` that closes the
+  socket when the collector is cancelled.
+- **CI gateway**: the domain's `StoreGateway` has two implementations — `SimulatedStoreGateway` and
+  `CiStoreGateway` (GitLab for apps with a `ciProject`, simulation otherwise). The ViewModel calls
+  `repository.startBuild(...)` / `applyExternalAction(CheckCi)` and never knows which one answered;
+  swapping them was a one-line change in `DefaultAppContainer`.
 - **Background** (`data/work/`): `StoreSyncWorker : CoroutineWorker` reads the container from the
   `Application`, refreshes every listing, records a summary in DataStore, notifies on new versions and
   returns `retry()` when the network failed; `SyncScheduler` owns the unique periodic and one-time
@@ -147,10 +200,12 @@ everything is still there (Room). Then **Apps → New app**, type `ph.telegra.Te
 | CRUD | **C** `insertApp`, `insertReleaseGraph`, `insertChecklistItem`; **R** `observe*` Flows, `app(id)`, `release(id)`; **U** `updateApp` (Edit app), `updateRelease` (Edit release), `toggleChecklistItem`, `updateGithubRepo`, `upsertListing`; **D** `deleteApp`, `deleteRelease`, `deleteAllApps` (Reset demo data) — all reachable from the UI |
 | Room `Flow` → ViewModel → Compose | `OfflineReleaseRepository.data` = `combine(observeApps, observeReleases, observeListings)` → `ReleaseViewModel.uiState` → `collectAsStateWithLifecycle()` |
 | Repository pattern, MVVM | `data/repository/*` interfaces + implementations; ViewModels never see Room or Retrofit types |
-| Retrofit + data classes + coroutines | `data/remote/ItunesApi.kt`, `GitHubApi.kt` (`suspend` endpoints, `@Serializable` DTOs), `Network.kt` |
-| Loading / success / error states in LazyColumn | `GitHubReleasesScreen` (`GitHubListState`), `AddAppScreen` (`LookupState`), `AppDetailsScreen` (`StoreRefreshState`) |
-| API behind Repository and ViewModel, not called from the UI | `NetworkStoreRepository` → `AddAppViewModel`, `AppDetailsViewModel`, `GitHubReleasesViewModel`, `StoreSyncWorker` |
-| WorkManager with constraints, one-time and periodic | `data/work/SyncScheduler.kt` (`NetworkType.CONNECTED`, `setRequiresBatteryNotLow`, `PeriodicWorkRequest` 15 min–24 h, `OneTimeWorkRequest` "Sync now"), `StoreSyncWorker.kt` |
+| Retrofit + data classes + coroutines | `data/remote/ItunesApi.kt`, `GitHubApi.kt`, `GitLabApi.kt` (`suspend` endpoints, `@Serializable` DTOs, `@Path`/`@Query`/`@FormUrlEncoded`/`@Body`, `ResponseBody` for the plain-text job log), `Network.kt` |
+| Loading / success / error states in LazyColumn | `GitHubReleasesScreen` (`GitHubListState`), `AddAppScreen` (`LookupState`), `AppDetailsScreen` (`StoreRefreshState`), `PipelineScreen` (`loading` / `error` / jobs / trace) |
+| API behind Repository and ViewModel, not called from the UI | `NetworkStoreRepository` → `AddAppViewModel`, `AppDetailsViewModel`, `GitHubReleasesViewModel`, `StoreSyncWorker`; `GitLabCiRepository` → `CiStoreGateway`, `PipelineViewModel`, `SettingsViewModel` |
+| Authentication, secrets outside git | `PRIVATE-TOKEN` interceptor in `Network.gitLabApi`; tokens from `local.properties` → `BuildConfig` or typed in Settings (DataStore), password fields in the UI |
+| Polling vs push | `PipelineViewModel` polls the REST API (4 s while running, 20 s when finished); `BuildLogSocket` is the push model over a WebSocket |
+| WorkManager with constraints, one-time and periodic | `data/work/SyncScheduler.kt` (`NetworkType.CONNECTED`, `setRequiresBatteryNotLow`, `PeriodicWorkRequest` 15 min–24 h, `OneTimeWorkRequest` "Sync now"), `StoreSyncWorker.kt` (store listings + verdicts of running GitLab pipelines) |
 | Notifications | `data/work/Notifications.kt` (channel, `POST_NOTIFICATIONS` runtime request in `SettingsScreen`) |
 | WebSockets | `data/remote/BuildLogSocket.kt`, `BuildLogViewModel`, `BuildLogScreen` |
 | DataStore | `data/repository/SettingsRepository.kt`, `SettingsScreen` |

@@ -7,6 +7,7 @@ import kz.kbtu.releaseflow.domain.model.Release
 import kz.kbtu.releaseflow.domain.model.ReleaseStage
 import kz.kbtu.releaseflow.domain.model.StoreListing
 import kz.kbtu.releaseflow.domain.model.TrackAction
+import kz.kbtu.releaseflow.domain.service.Transition
 
 /** Immutable snapshot of everything the data layer holds. */
 data class ReleaseData(
@@ -33,8 +34,8 @@ interface ReleaseRepository {
     suspend fun listing(appId: Int): StoreListing?
 
     // ---- apps (CRUD) ------------------------------------------------------------
-    suspend fun addApp(name: String, bundleId: String, packageName: String, githubRepo: String?): Int
-    suspend fun updateApp(appId: Int, name: String, bundleId: String, packageName: String, githubRepo: String?)
+    suspend fun addApp(name: String, bundleId: String, packageName: String, githubRepo: String?, ciProject: String? = null): Int
+    suspend fun updateApp(appId: Int, name: String, bundleId: String, packageName: String, githubRepo: String?, ciProject: String?)
     suspend fun updateGithubRepo(appId: Int, repo: String?)
     suspend fun deleteApp(appId: Int)
     suspend fun saveListing(listing: StoreListing)
@@ -47,11 +48,14 @@ interface ReleaseRepository {
     suspend fun addChecklistItem(releaseId: Int, title: String, platform: Platform?)
 
     // ---- workflow ----------------------------------------------------------------
-    /** Synchronous workflow step (start build, submit, release, rollout…); returns the new stage. */
+    /** Synchronous workflow step (submit, release, rollout…); returns the new stage. */
     suspend fun applyAction(releaseId: Int, platform: Platform, action: TrackAction, percent: Int? = null): ReleaseStage
 
+    /** Starts a build: a real GitLab pipeline for apps with a CI project, the simulation otherwise. */
+    suspend fun startBuild(releaseId: Int, platform: Platform, ref: String?, trigger: Boolean): Transition
+
     /** Step that asks CI or the store — suspends while the request is in flight. */
-    suspend fun applyExternalAction(releaseId: Int, platform: Platform, action: TrackAction): ReleaseStage
+    suspend fun applyExternalAction(releaseId: Int, platform: Platform, action: TrackAction): Transition
 
     // ---- lifecycle ---------------------------------------------------------------
     /** Inserts the demo data when the database is empty, then opens [data]. */

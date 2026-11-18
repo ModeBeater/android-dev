@@ -21,6 +21,7 @@ object Notifications {
     const val CHANNEL_STORE = "store_updates"
     private const val SUMMARY_ID = 1
     private const val APP_ID_BASE = 1000
+    private const val BUILD_ID_BASE = 20_000
 
     /** Channels must exist before the first notification; creating one twice is a no-op. */
     fun createChannel(context: Context) {
@@ -46,6 +47,11 @@ object Notifications {
             title = "$appName $version is live on the App Store",
             text = "The store moved from $previous to $version. Compare it with what ReleaseFlow tracks.",
         )
+    }
+
+    /** "Prosper Business 1.3.0 · iOS: Testing" — posted by the sync worker when a real pipeline moved a track on. */
+    fun buildFinished(context: Context, releaseId: Int, title: String, text: String) {
+        post(context, id = BUILD_ID_BASE + releaseId, title = title, text = text)
     }
 
     /** Summary after a manual sync, so the demo always shows something. */

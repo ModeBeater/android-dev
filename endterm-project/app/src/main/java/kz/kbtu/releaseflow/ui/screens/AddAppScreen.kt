@@ -131,6 +131,16 @@ fun AddAppScreen(
                     textStyle = MonoText.large,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 )
+                Spacer(modifier = Modifier.height(4.dp))
+                AppTextField(
+                    value = state.ciProject,
+                    onValueChange = viewModel::onCiProjectChange,
+                    label = "GitLab project (optional)",
+                    placeholder = "group/name or id",
+                    supportingText = "Builds then run on the real pipeline (host and token in Settings)",
+                    textStyle = MonoText.large,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                )
             }
         }
 

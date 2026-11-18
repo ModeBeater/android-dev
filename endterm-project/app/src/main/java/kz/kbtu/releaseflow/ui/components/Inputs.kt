@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import kz.kbtu.releaseflow.ui.theme.ReleaseFlowTheme
 
@@ -46,6 +47,7 @@ fun AppTextField(
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     textStyle: TextStyle = MaterialTheme.typography.bodyLarge,
     containerColor: Color = ReleaseFlowTheme.colors.surfaceSunken,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
 ) {
     val colors = ReleaseFlowTheme.colors
     OutlinedTextField(
@@ -54,6 +56,7 @@ fun AppTextField(
         modifier = modifier.fillMaxWidth(),
         enabled = enabled,
         textStyle = textStyle,
+        visualTransformation = visualTransformation,
         label = { Text(label) },
         placeholder = placeholder?.let { { Text(it) } },
         supportingText = supportingText?.let { { Text(it) } },

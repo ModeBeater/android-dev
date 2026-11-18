@@ -2,8 +2,9 @@ package kz.kbtu.releaseflow.domain.model
 
 /**
  * An app the team ships; identified in the stores by bundle id / package name.
- * `githubRepo` ("owner/name") links the app to the repository whose GitHub releases
- * can be imported; `id` is 0 until the database assigns one.
+ * `githubRepo` ("owner/name") links the app to the repository whose GitHub releases can be
+ * imported; `ciProject` (GitLab numeric id or "group/name") links it to the real CI pipeline.
+ * `id` is 0 until the database assigns one.
  */
 data class MobileApp(
     val id: Int,
@@ -11,7 +12,11 @@ data class MobileApp(
     val bundleId: String,
     val packageName: String,
     val githubRepo: String? = null,
+    val ciProject: String? = null,
 ) {
+    val hasCi: Boolean
+        get() = !ciProject.isNullOrBlank()
+
     /** Two-letter monogram for the icon placeholder. */
     val monogram: String
         get() = name.split(" ").filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }

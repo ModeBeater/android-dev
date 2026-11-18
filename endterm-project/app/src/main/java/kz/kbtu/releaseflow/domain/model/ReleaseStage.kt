@@ -20,7 +20,10 @@ enum class Platform(
  */
 sealed class ReleaseStage {
     data object Draft : ReleaseStage()
+    /** `pipeline` is "#1234" for a real GitLab pipeline, "pipeline-…" for the simulation. */
     data class Building(val pipeline: String) : ReleaseStage()
+    /** The CI pipeline ended red: the track needs a new build. */
+    data class BuildFailed(val pipeline: String, val reason: String) : ReleaseStage()
     data class Testing(val channel: String) : ReleaseStage()
     data object Submitted : ReleaseStage()
     data object InReview : ReleaseStage()
@@ -34,6 +37,7 @@ sealed class ReleaseStage {
         get() = when (this) {
             Draft -> "Draft"
             is Building -> "Building"
+            is BuildFailed -> "Build failed"
             is Testing -> "Testing"
             Submitted -> "Submitted"
             InReview -> "In review"
@@ -47,7 +51,7 @@ sealed class ReleaseStage {
     /** Position on the 4-step timeline: 0 build · 1 test · 2 review · 3 release. */
     val step: Int
         get() = when (this) {
-            Draft, is Building -> 0
+            Draft, is Building, is BuildFailed -> 0
             is Testing -> 1
             Submitted, InReview, is Rejected -> 2
             Approved, is RollingOut, Live, is Halted -> 3
@@ -55,7 +59,7 @@ sealed class ReleaseStage {
 
     /** Stages that need a human decision before the release can move on. */
     val isProblem: Boolean
-        get() = this is Rejected || this is Halted
+        get() = this is Rejected || this is Halted || this is BuildFailed
 
     /** Stages where the app is waiting for an external system (CI or the store). */
     val isWaitingExternal: Boolean
@@ -64,7 +68,7 @@ sealed class ReleaseStage {
 
 /** Everything a release manager can do with one platform track. */
 enum class TrackAction(val label: String, val isExternal: Boolean = false) {
-    StartBuild("Start build"),
+    StartBuild("Start build", isExternal = true),
     CheckCi("Check CI status", isExternal = true),
     Submit("Submit for review"),
     CheckReview("Check review status", isExternal = true),
@@ -78,7 +82,7 @@ enum class TrackAction(val label: String, val isExternal: Boolean = false) {
 
 /** The workflow rules: which actions are valid from which stage on which platform. */
 fun allowedActions(platform: Platform, stage: ReleaseStage): List<TrackAction> = when (stage) {
-    ReleaseStage.Draft -> listOf(TrackAction.StartBuild)
+    ReleaseStage.Draft, is ReleaseStage.BuildFailed -> listOf(TrackAction.StartBuild)
     is ReleaseStage.Building -> listOf(TrackAction.CheckCi)
     is ReleaseStage.Testing -> listOf(TrackAction.Submit)
     ReleaseStage.Submitted -> listOf(TrackAction.CheckReview)

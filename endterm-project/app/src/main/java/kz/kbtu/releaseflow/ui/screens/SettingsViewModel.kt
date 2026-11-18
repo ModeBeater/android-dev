@@ -10,6 +10,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kz.kbtu.releaseflow.data.repository.CiException
+import kz.kbtu.releaseflow.data.repository.CiRepository
+import kz.kbtu.releaseflow.data.repository.GitLabConfig
 import kz.kbtu.releaseflow.data.repository.ReleaseRepository
 import kz.kbtu.releaseflow.data.repository.Settings
 import kz.kbtu.releaseflow.data.repository.SettingsRepository
@@ -24,8 +27,18 @@ data class SettingsUiState(
     val periodicState: WorkInfo.State? = null,      // the scheduled request
     val periodicNextRunAt: Long? = null,
     val resetting: Boolean = false,
+    val gitLabDraft: GitLabConfig? = null,          // the integration form while it is being edited
+    val gitLabTesting: Boolean = false,
+    val gitLabTestResult: String? = null,
     val message: UiMessage? = null,
 ) {
+    /** What the form shows: the draft while editing, the saved configuration otherwise. */
+    val gitLabForm: GitLabConfig
+        get() = gitLabDraft ?: settings.gitLab
+
+    val gitLabDirty: Boolean
+        get() = gitLabDraft != null && gitLabDraft != settings.gitLab
+
     val isSyncing: Boolean
         get() = manualState == WorkInfo.State.RUNNING || manualState == WorkInfo.State.ENQUEUED
 }
@@ -39,6 +52,7 @@ class SettingsViewModel(
     private val settingsRepository: SettingsRepository,
     private val syncScheduler: SyncScheduler,
     private val releaseRepository: ReleaseRepository,
+    private val ciRepository: CiRepository,
 ) : ViewModel() {
 
     private val local = MutableStateFlow(SettingsUiState())
@@ -77,6 +91,36 @@ class SettingsViewModel(
     }
 
     fun syncNow() = syncScheduler.syncNow()
+
+    // ---- GitLab integration -------------------------------------------------------
+
+    fun onGitLabChange(transform: (GitLabConfig) -> GitLabConfig) = local.update {
+        it.copy(gitLabDraft = transform(it.gitLabForm), gitLabTestResult = null)
+    }
+
+    fun saveGitLab() = viewModelScope.launch {
+        val draft = local.value.gitLabDraft ?: return@launch
+        settingsRepository.setGitLab(draft)
+        local.update { it.copy(gitLabDraft = null, message = UiMessage(System.nanoTime(), "GitLab settings saved")) }
+    }
+
+    /** Back to the `local.properties` defaults (or empty when there are none). */
+    fun clearGitLab() = viewModelScope.launch {
+        settingsRepository.clearGitLab()
+        local.update { it.copy(gitLabDraft = null, gitLabTestResult = null, message = UiMessage(System.nanoTime(), "GitLab settings cleared")) }
+    }
+
+    /** Saves the draft first (the repository reads DataStore), then asks the server for its version. */
+    fun testGitLab() = viewModelScope.launch {
+        local.value.gitLabDraft?.let { settingsRepository.setGitLab(it) }
+        local.update { it.copy(gitLabDraft = null, gitLabTesting = true, gitLabTestResult = null) }
+        val result = try {
+            "Connected: " + ciRepository.testConnection()
+        } catch (e: CiException) {
+            e.message ?: "Connection failed"
+        }
+        local.update { it.copy(gitLabTesting = false, gitLabTestResult = result) }
+    }
 
     fun resetDemoData() = viewModelScope.launch {
         local.update { it.copy(resetting = true) }

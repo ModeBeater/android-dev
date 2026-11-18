@@ -39,12 +39,35 @@ object Network {
         }
         .build()
 
-    private fun retrofit(baseUrl: String): Retrofit = Retrofit.Builder()
+    private fun retrofit(baseUrl: String, httpClient: OkHttpClient = client): Retrofit = Retrofit.Builder()
         .baseUrl(baseUrl)
-        .client(client)
+        .client(httpClient)
         .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
         .build()
 
     val itunesApi: ItunesApi by lazy { retrofit("https://itunes.apple.com/").create(ItunesApi::class.java) }
     val gitHubApi: GitHubApi by lazy { retrofit("https://api.github.com/").create(GitHubApi::class.java) }
+
+    /**
+     * A GitLab API client for one host. The token is read through [token] on every request,
+     * so a token typed into Settings applies at once; the host comes from Settings too, which
+     * is why this is a factory and not a `lazy` singleton like the two above.
+     */
+    fun gitLabApi(host: String, token: () -> String?): GitLabApi {
+        val authClient = client.newBuilder()
+            .addInterceptor { chain ->
+                val builder = chain.request().newBuilder().header("Accept", "*/*")   // the job trace is text/plain
+                token()?.takeIf { it.isNotBlank() }?.let { builder.header("PRIVATE-TOKEN", it) }
+                chain.proceed(builder.build())
+            }
+            .build()
+        return retrofit(normalizeHost(host) + "api/v4/", authClient).create(GitLabApi::class.java)
+    }
+
+    /** "gitlab.example.com" / "https://gitlab.example.com/" → "https://gitlab.example.com/". */
+    fun normalizeHost(host: String): String {
+        val trimmed = host.trim().trimEnd('/')
+        val withScheme = if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) trimmed else "https://$trimmed"
+        return "$withScheme/"
+    }
 }

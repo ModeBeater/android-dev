@@ -9,14 +9,17 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kz.kbtu.releaseflow.data.repository.CiException
 import kz.kbtu.releaseflow.data.repository.ReleaseData
 import kz.kbtu.releaseflow.data.repository.ReleaseRepository
+import kz.kbtu.releaseflow.data.repository.SettingsRepository
 import kz.kbtu.releaseflow.domain.model.Platform
 import kz.kbtu.releaseflow.domain.model.Release
 import kz.kbtu.releaseflow.domain.model.ReleaseStage
 import kz.kbtu.releaseflow.domain.model.TrackAction
 import kz.kbtu.releaseflow.domain.model.compareWithStore
 import kz.kbtu.releaseflow.domain.service.ReleaseStats
+import kz.kbtu.releaseflow.domain.service.Transition
 import kz.kbtu.releaseflow.ui.navigation.Routes
 
 /**
@@ -30,6 +33,7 @@ import kz.kbtu.releaseflow.ui.navigation.Routes
  */
 class ReleaseViewModel(
     private val repository: ReleaseRepository,
+    private val settings: SettingsRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ReleaseUiState())
@@ -38,6 +42,9 @@ class ReleaseViewModel(
     init {
         viewModelScope.launch {
             repository.data.collect { data -> _uiState.update { it.applyData(data) } }
+        }
+        viewModelScope.launch {
+            settings.settings.collect { current -> _uiState.update { it.copy(gitLab = current.gitLab) } }
         }
     }
 
@@ -74,31 +81,55 @@ class ReleaseViewModel(
      * the screen shows a spinner while the (simulated) request is in flight.
      */
     fun runAction(releaseId: Int, platform: Platform, action: TrackAction, percent: Int? = null) {
-        if (action.isExternal) {
-            runExternal(releaseId, platform, action)
-        } else {
-            command {
+        when {
+            action == TrackAction.StartBuild -> startBuild(releaseId, platform, ref = null, trigger = false)
+            action.isExternal -> external(releaseId, platform) {
+                describe(platform, repository.applyExternalAction(releaseId, platform, action))
+            }
+            else -> command {
                 val stage = repository.applyAction(releaseId, platform, action, percent)
                 showMessage("${platform.label}: ${action.label.lowercase()} — ${stage.label}")
             }
         }
     }
 
-    private fun runExternal(releaseId: Int, platform: Platform, action: TrackAction) {
+    /**
+     * Starts a build. For an app linked to a GitLab project this either triggers a new
+     * pipeline on `ref` (`trigger = true`) or attaches the track to the latest pipeline of
+     * that branch; for other apps the simulation answers and both arguments are ignored.
+     */
+    fun startBuild(releaseId: Int, platform: Platform, ref: String?, trigger: Boolean) = external(releaseId, platform) {
+        val transition = repository.startBuild(releaseId, platform, ref, trigger)
+        "${platform.label}: ${transition.stage.label} ${(transition.stage as? ReleaseStage.Building)?.pipeline.orEmpty()}" +
+            (transition.note?.let { " — $it" } ?: "")
+    }
+
+    private fun describe(platform: Platform, transition: Transition): String {
+        val stage = transition.stage
+        val base = when (stage) {
+            is ReleaseStage.Rejected -> "${platform.label}: rejected — ${stage.reason}"
+            ReleaseStage.Approved -> "${platform.label}: approved, ready to release"
+            is ReleaseStage.Testing -> "${platform.label}: build is in ${stage.channel}"
+            is ReleaseStage.BuildFailed -> "${platform.label}: build failed — ${stage.reason}"
+            else -> "${platform.label}: ${stage.label}"
+        }
+        return transition.note?.let { "$base — $it" } ?: base
+    }
+
+    /**
+     * Runs a request to CI or the store: the track is marked as processing (spinner) until
+     * the request returns, and the returned text goes to the snackbar. Errors of the network
+     * layer ([CiException]) and of the domain rules become messages, never crashes.
+     */
+    private fun external(releaseId: Int, platform: Platform, block: suspend () -> String) {
         val key = "$releaseId:${platform.name}"
         if (key in _uiState.value.processing) return
         _uiState.update { it.copy(processing = it.processing + key) }
         viewModelScope.launch {
             try {
-                val stage = repository.applyExternalAction(releaseId, platform, action)
-                showMessage(
-                    when (stage) {
-                        is ReleaseStage.Rejected -> "${platform.label}: rejected — ${stage.reason}"
-                        ReleaseStage.Approved -> "${platform.label}: approved, ready to release"
-                        is ReleaseStage.Testing -> "${platform.label}: build is in ${stage.channel}"
-                        else -> "${platform.label}: ${stage.label}"
-                    },
-                )
+                showMessage(block())
+            } catch (e: CiException) {
+                showMessage(e.message ?: "CI request failed")
             } catch (e: IllegalStateException) {
                 showMessage(e.message ?: "Operation is not allowed now")
             } catch (e: IllegalArgumentException) {
@@ -150,9 +181,9 @@ class ReleaseViewModel(
     }
 
     private fun ReleaseUiState.applyData(data: ReleaseData): ReleaseUiState {
-        val appNames = data.apps.associate { it.id to it.name }
+        val appsById = data.apps.associateBy { it.id }
         val releaseUis = data.releases
-            .map { it.toUi(appNames[it.appId] ?: "Unknown app") }
+            .map { it.toUi(appsById[it.appId]?.name ?: "Unknown app", appsById[it.appId]?.ciProject) }
             .sortedByDescending { it.createdAt }
         val appUis = data.apps.map { app ->
             val listing = data.listings[app.id]
@@ -162,6 +193,7 @@ class ReleaseViewModel(
                 bundleId = app.bundleId,
                 packageName = app.packageName,
                 githubRepo = app.githubRepo,
+                ciProject = app.ciProject,
                 monogram = app.monogram,
                 releases = releaseUis.filter { it.appId == app.id },
                 listing = listing,
@@ -177,10 +209,11 @@ class ReleaseViewModel(
         )
     }
 
-    private fun Release.toUi(appName: String) = ReleaseUi(
+    private fun Release.toUi(appName: String, ciProject: String?) = ReleaseUi(
         id = id,
         appId = appId,
         appName = appName,
+        ciProject = ciProject,
         version = version,
         createdAt = createdAt,
         plannedAt = plannedAt,

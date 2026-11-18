@@ -10,8 +10,9 @@ import kz.kbtu.releaseflow.domain.service.ReleaseService
 
 /**
  * Demo data inserted into the database on the first launch: three fictional apps with six
- * releases in different states, plus one real open-source app (Signal) so the live
- * App Store lookup and the GitHub releases list have something real to show.
+ * releases in different states, one real open-source app (Signal) so the live App Store
+ * lookup and the GitHub releases list have something real to show, and the team's real app
+ * (Prosper Business) linked to its GitLab CI project.
  *
  * Apps are keyed by name here; the repository assigns database ids and wires `appId`.
  */
@@ -25,6 +26,9 @@ object SampleData {
         MobileApp(0, "Dala Market", "kz.dala.market", "kz.dala.market"),
         MobileApp(0, "Steppe Fitness", "kz.steppe.fitness", "kz.steppe.fitness"),
         MobileApp(0, "Signal", "org.whispersystems.signal", "org.thoughtcrime.securesms", githubRepo = "signalapp/Signal-Android"),
+        // The real app of the author's team: its builds run on the company GitLab (configure the
+        // host and token in Settings); the store review stays simulated.
+        MobileApp(0, "Prosper Business", "com.prosperbusiness.flutter.app", "kz.prosperbusiness.app", ciProject = "prosper-business/mobile-application"),
     )
 
     /**
@@ -178,6 +182,36 @@ object SampleData {
                         .advanced(ReleaseStage.RollingOut(50), now - 12 * DAY)
                         .advanced(ReleaseStage.Live, now - 11 * DAY)
                 },
+        )
+
+        // Prosper Business 1.2.9 — the version in the stores today; 1.3.0 is the draft whose builds
+        // go to the real pipeline ("Start build" → GitLab).
+        add(
+            "Prosper Business",
+            service.newRelease(0, "1.2.9", mapOf(Platform.IOS to "60", Platform.ANDROID to "60"), null, "Payment links, QR fixes", createdAt = now - 12 * DAY)
+                .allDone()
+                .withHistory(Platform.IOS) {
+                    advanced(ReleaseStage.Building("pipeline-5011"), now - 12 * DAY + 1 * HOUR)
+                        .advanced(ReleaseStage.Testing("TestFlight"), now - 12 * DAY + 4 * HOUR, "deploy:mobile:ios:prod succeeded")
+                        .advanced(ReleaseStage.Submitted, now - 11 * DAY)
+                        .advanced(ReleaseStage.InReview, now - 10 * DAY - 6 * HOUR)
+                        .advanced(ReleaseStage.Approved, now - 10 * DAY)
+                        .advanced(ReleaseStage.Live, now - 9 * DAY)
+                }
+                .withHistory(Platform.ANDROID) {
+                    advanced(ReleaseStage.Building("pipeline-5012"), now - 12 * DAY + 1 * HOUR)
+                        .advanced(ReleaseStage.Testing("Internal testing"), now - 12 * DAY + 3 * HOUR, "deploy:mobile:android:prod succeeded")
+                        .advanced(ReleaseStage.Submitted, now - 11 * DAY)
+                        .advanced(ReleaseStage.InReview, now - 11 * DAY + 4 * HOUR)
+                        .advanced(ReleaseStage.Approved, now - 10 * DAY)
+                        .advanced(ReleaseStage.RollingOut(20), now - 10 * DAY + 2 * HOUR)
+                        .advanced(ReleaseStage.Live, now - 8 * DAY)
+                },
+        )
+        add(
+            "Prosper Business",
+            service.newRelease(0, "1.3.0", mapOf(Platform.IOS to "61", Platform.ANDROID to "61"), now + 10 * DAY, "Next release — build it on the real pipeline", createdAt = now - 1 * DAY)
+                .done { it.guideline == null },
         )
 
         return result

@@ -12,6 +12,7 @@ import kz.kbtu.releaseflow.ui.screens.BuildLogViewModel
 import kz.kbtu.releaseflow.ui.screens.EditAppViewModel
 import kz.kbtu.releaseflow.ui.screens.EditReleaseViewModel
 import kz.kbtu.releaseflow.ui.screens.GitHubReleasesViewModel
+import kz.kbtu.releaseflow.ui.screens.PipelineViewModel
 import kz.kbtu.releaseflow.ui.screens.SettingsViewModel
 
 /**
@@ -22,7 +23,7 @@ import kz.kbtu.releaseflow.ui.screens.SettingsViewModel
 object AppViewModelProvider {
     val Factory = viewModelFactory {
         initializer {
-            ReleaseViewModel(container().releaseRepository)
+            ReleaseViewModel(container().releaseRepository, container().settingsRepository)
         }
         initializer {
             AddAppViewModel(container().releaseRepository, container().storeRepository, container().settingsRepository)
@@ -48,7 +49,10 @@ object AppViewModelProvider {
             BuildLogViewModel(this.createSavedStateHandle(), container().releaseRepository, container().buildLogSocket)
         }
         initializer {
-            SettingsViewModel(container().settingsRepository, container().syncScheduler, container().releaseRepository)
+            PipelineViewModel(this.createSavedStateHandle(), container().releaseRepository, container().ciRepository)
+        }
+        initializer {
+            SettingsViewModel(container().settingsRepository, container().syncScheduler, container().releaseRepository, container().ciRepository)
         }
     }
 }

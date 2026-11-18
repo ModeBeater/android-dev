@@ -5,13 +5,19 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kz.kbtu.releaseflow.ReleaseFlowApplication
+import kz.kbtu.releaseflow.data.repository.CiException
 import kz.kbtu.releaseflow.data.repository.StoreRefresh
+import kz.kbtu.releaseflow.domain.model.CiPipeline
+import kz.kbtu.releaseflow.domain.model.ReleaseStage
+import kz.kbtu.releaseflow.domain.model.TrackAction
 import java.io.IOException
 
 /**
  * Background job: asks the App Store about every tracked app, caches the answers and
- * notifies when a store version changed. Scheduled periodically by [SyncScheduler] (with
+ * notifies when a store version changed; then asks GitLab about every build that is running
+ * on a real pipeline and moves the track on (Testing / Build failed) with a notification. Scheduled periodically by [SyncScheduler] (with
  * a network constraint) and started once on demand from the Settings screen.
  *
  * `CoroutineWorker` runs `doWork` on a background dispatcher, so the suspending repository
@@ -51,8 +57,43 @@ class StoreSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
             }
         }
 
+        // Second half of the job: every track that is building on a real GitLab pipeline gets
+        // the pipeline's verdict applied — the same CheckCi step the user runs by hand.
+        var builds = 0
+        if (container.ciRepository.isConfigured()) {
+            val apps = container.releaseRepository.apps().filter { it.hasCi }.associateBy { it.id }
+            // `data` opens once the seed has run (Application.onCreate); never wait for it forever.
+            val releases = withTimeoutOrNull(10_000) { container.releaseRepository.data.first() }?.releases.orEmpty().filter { it.appId in apps }
+            for (release in releases) {
+                for (track in release.tracks) {
+                    val stage = track.stage as? ReleaseStage.Building ?: continue
+                    if (CiPipeline.idFromLabel(stage.pipeline) == null) continue
+                    try {
+                        val transition = container.releaseRepository.applyExternalAction(release.id, track.platform, TrackAction.CheckCi)
+                        if (transition.stage != stage) {
+                            builds++
+                            if (settings.notificationsEnabled) {
+                                val app = apps.getValue(release.appId)
+                                Notifications.buildFinished(
+                                    applicationContext,
+                                    release.id,
+                                    "${app.name} ${release.version} · ${track.platform.label}: ${transition.stage.label}",
+                                    transition.note ?: stage.pipeline,
+                                )
+                            }
+                        }
+                    } catch (e: CiException) {
+                        failed++          // GitLab unreachable or the token stopped working
+                    } catch (e: IllegalStateException) {
+                        // The track moved on while we were asking (the user pressed the button); nothing to do.
+                    }
+                }
+            }
+        }
+
         val summary = buildString {
             append("$checked checked")
+            if (builds > 0) append(", $builds build${if (builds > 1) "s" else ""} updated")
             if (changed > 0) append(", $changed new version${if (changed > 1) "s" else ""}")
             if (notFound > 0) append(", $notFound not on the store")
             if (failed > 0) append(", $failed failed")

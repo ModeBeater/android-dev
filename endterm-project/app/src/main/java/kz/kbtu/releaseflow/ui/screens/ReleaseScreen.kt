@@ -58,6 +58,7 @@ import kz.kbtu.releaseflow.ui.components.RolloutDialog
 import kz.kbtu.releaseflow.ui.components.SecondaryButton
 import kz.kbtu.releaseflow.ui.components.SectionHeader
 import kz.kbtu.releaseflow.ui.components.StageBadge
+import kz.kbtu.releaseflow.ui.components.StartBuildDialog
 import kz.kbtu.releaseflow.ui.components.TrackTimeline
 import kz.kbtu.releaseflow.ui.components.stageColor
 import kz.kbtu.releaseflow.ui.theme.MonoText
@@ -73,8 +74,12 @@ fun ReleaseScreen(
     state: ReleaseUiState,
     releaseId: Int,
     onAction: (Platform, TrackAction, Int?) -> Unit,
+    onStartBuild: (Platform, String, Boolean) -> Unit,
+    gitLabDefaultRef: String,
+    gitLabCanTrigger: Boolean,
     onOpenChecklist: () -> Unit,
     onOpenLog: (Platform) -> Unit,
+    onOpenPipeline: (Platform) -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onOpenApp: () -> Unit,
@@ -89,6 +94,7 @@ fun ReleaseScreen(
 
     // Which platform's rollout dialog is open ("" = none) — survives rotation.
     var rolloutFor by rememberSaveable { mutableStateOf("") }
+    var buildFor by rememberSaveable { mutableStateOf("") }
     var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
 
     LazyColumn(
@@ -138,10 +144,16 @@ fun ReleaseScreen(
                 isProcessing = state.isProcessing(track),
                 now = state.now,
                 onAction = { action ->
-                    if (action == TrackAction.IncreaseRollout) rolloutFor = track.platform.name
-                    else onAction(track.platform, action, null)
+                    when {
+                        action == TrackAction.IncreaseRollout -> rolloutFor = track.platform.name
+                        action == TrackAction.StartBuild && release.hasCi -> buildFor = track.platform.name
+                        else -> onAction(track.platform, action, null)
+                    }
                 },
-                onOpenLog = { onOpenLog(track.platform) },
+                onOpenLog = {
+                    val pipeline = (track.stage as? ReleaseStage.Building)?.pipeline ?: (track.stage as? ReleaseStage.BuildFailed)?.pipeline
+                    if (pipeline != null && pipeline.startsWith("#")) onOpenPipeline(track.platform) else onOpenLog(track.platform)
+                },
             )
         }
 
@@ -182,6 +194,21 @@ fun ReleaseScreen(
                 onDelete()
             },
             onDismiss = { showDeleteDialog = false },
+        )
+    }
+
+    val buildTrack = release.tracks.firstOrNull { it.platform.name == buildFor }
+    if (buildTrack != null && release.ciProject != null) {
+        StartBuildDialog(
+            platform = buildTrack.platform,
+            project = release.ciProject,
+            defaultRef = gitLabDefaultRef,
+            canTrigger = gitLabCanTrigger,
+            onConfirm = { ref, trigger ->
+                buildFor = ""
+                onStartBuild(buildTrack.platform, ref, trigger)
+            },
+            onDismiss = { buildFor = "" },
         )
     }
 
@@ -242,14 +269,34 @@ private fun TrackCard(
                 }
             }
         }
+        if (stage is ReleaseStage.BuildFailed) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.tint(colors.danger), MaterialTheme.shapes.small)
+                    .padding(12.dp),
+            ) {
+                Text(text = stage.reason, style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
+                Text(text = "Pipeline ${stage.pipeline}", style = MonoText.small, color = colors.danger)
+            }
+            if (stage.pipeline.startsWith("#")) {
+                LinkButton(
+                    text = "Pipeline ${stage.pipeline} · jobs and log",
+                    onClick = onOpenLog,
+                    trailingIcon = Icons.Default.KeyboardArrowRight,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        }
         if (stage is ReleaseStage.RollingOut) {
             Spacer(modifier = Modifier.height(10.dp))
             RolloutMeter(percent = stage.percent)
         }
         if (stage is ReleaseStage.Building) {
-            // The CI job streams its log over a WebSocket.
+            // A real pipeline opens the GitLab jobs screen; the simulation streams an echo log over a WebSocket.
             LinkButton(
-                text = "Live build log · ${stage.pipeline}",
+                text = if (stage.pipeline.startsWith("#")) "Pipeline ${stage.pipeline} · jobs and log" else "Live build log · ${stage.pipeline}",
                 onClick = onOpenLog,
                 trailingIcon = Icons.Default.KeyboardArrowRight,
                 modifier = Modifier.padding(top = 4.dp),
@@ -319,7 +366,8 @@ private fun HistoryRow(platform: Platform, event: StageEvent) {
     val colors = ReleaseFlowTheme.colors
     val detail = when (val stage = event.stage) {
         is ReleaseStage.Rejected -> "${stage.reason}${stage.guideline?.let { " · $it" } ?: ""}"
-        is ReleaseStage.Building -> stage.pipeline
+        is ReleaseStage.Building -> listOfNotNull(stage.pipeline, event.note).joinToString(" · ")
+        is ReleaseStage.BuildFailed -> "${stage.pipeline} · ${stage.reason}"
         is ReleaseStage.Testing -> stage.channel
         is ReleaseStage.RollingOut -> "${stage.percent} % of users"
         is ReleaseStage.Halted -> event.note ?: "at ${stage.percent} %"

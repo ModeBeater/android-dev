@@ -46,6 +46,9 @@ object Routes {
     const val PLATFORM_ARG = "platform"
     const val BUILD_LOG = "release/{$RELEASE_ID_ARG}/log/{$PLATFORM_ARG}"
     fun buildLog(releaseId: Int, platform: Platform) = "release/$releaseId/log/${platform.name}"
+
+    const val PIPELINE = "release/{$RELEASE_ID_ARG}/pipeline/{$PLATFORM_ARG}"
+    fun pipeline(releaseId: Int, platform: Platform) = "release/$releaseId/pipeline/${platform.name}"
 }
 
 /** Destinations shown in the floating tab bar. */

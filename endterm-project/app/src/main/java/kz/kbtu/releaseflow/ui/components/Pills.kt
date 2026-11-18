@@ -68,7 +68,7 @@ fun stageColor(stage: ReleaseStage): Color {
         is ReleaseStage.Building -> colors.info
         is ReleaseStage.Testing -> colors.accent
         ReleaseStage.Submitted, ReleaseStage.InReview -> colors.warning
-        is ReleaseStage.Rejected, is ReleaseStage.Halted -> colors.danger
+        is ReleaseStage.Rejected, is ReleaseStage.Halted, is ReleaseStage.BuildFailed -> colors.danger
         ReleaseStage.Approved, is ReleaseStage.RollingOut, ReleaseStage.Live -> colors.success
     }
 }

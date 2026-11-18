@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
@@ -31,6 +32,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -41,10 +45,12 @@ import kz.kbtu.releaseflow.domain.util.ageText
 import kz.kbtu.releaseflow.domain.util.dateTimeText
 import kz.kbtu.releaseflow.ui.AppViewModelProvider
 import kz.kbtu.releaseflow.ui.components.AppSwitch
+import kz.kbtu.releaseflow.ui.components.AppTextField
 import kz.kbtu.releaseflow.ui.components.ConfirmDialog
 import kz.kbtu.releaseflow.ui.components.FlatCard
 import kz.kbtu.releaseflow.ui.components.Hairline
 import kz.kbtu.releaseflow.ui.components.KeyValueRow
+import kz.kbtu.releaseflow.ui.components.LinkButton
 import kz.kbtu.releaseflow.ui.components.PageListPadding
 import kz.kbtu.releaseflow.ui.components.PrimaryButton
 import kz.kbtu.releaseflow.ui.components.SecondaryButton
@@ -206,6 +212,83 @@ fun SettingsScreen(
 
         item {
             Column {
+                SectionHeader(title = "GitLab CI")
+                FlatCard {
+                    val form = ui.gitLabForm
+                    Text(
+                        text = "Apps with a GitLab project build on the real pipeline. Defaults come from local.properties " +
+                            "(never committed); what you type here overrides them and stays in DataStore.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    AppTextField(
+                        value = form.host,
+                        onValueChange = { value -> viewModel.onGitLabChange { it.copy(host = value) } },
+                        label = "Host",
+                        placeholder = "https://gitlab.example.com",
+                        textStyle = MonoText.medium,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    SecretField(
+                        value = form.token,
+                        onValueChange = { value -> viewModel.onGitLabChange { it.copy(token = value) } },
+                        label = "Personal access token",
+                        supportingText = "Scope read_api to follow pipelines; api to run jobs",
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    SecretField(
+                        value = form.triggerToken,
+                        onValueChange = { value -> viewModel.onGitLabChange { it.copy(triggerToken = value) } },
+                        label = "Pipeline trigger token (optional)",
+                        supportingText = "Project → Settings → CI/CD → Pipeline trigger tokens",
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    AppTextField(
+                        value = form.defaultRef,
+                        onValueChange = { value -> viewModel.onGitLabChange { it.copy(defaultRef = value) } },
+                        label = "Default branch to build",
+                        placeholder = "project default when empty",
+                        textStyle = MonoText.medium,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PrimaryButton(
+                            text = if (ui.gitLabTesting) "Testing…" else "Test connection",
+                            onClick = viewModel::testGitLab,
+                            enabled = !ui.gitLabTesting && form.isConfigured,
+                            modifier = Modifier.weight(1f),
+                        )
+                        SecondaryButton(
+                            text = "Save",
+                            onClick = viewModel::saveGitLab,
+                            enabled = ui.gitLabDirty,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    val testResult = ui.gitLabTestResult
+                    Text(
+                        text = testResult ?: when {
+                            form.isConfigured && form.canTrigger -> "Configured · pipelines start with the trigger token"
+                            form.isConfigured -> "Configured · starting pipelines needs the api scope or a trigger token"
+                            else -> "Not configured · builds are simulated"
+                        },
+                        style = MonoText.small,
+                        color = when {
+                            testResult == null -> colors.textTertiary
+                            testResult.startsWith("Connected") -> colors.success
+                            else -> colors.danger
+                        },
+                    )
+                    LinkButton(text = "Forget typed values", onClick = viewModel::clearGitLab, modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+        }
+
+        item {
+            Column {
                 SectionHeader(title = "Data")
                 FlatCard {
                     Text(
@@ -233,7 +316,7 @@ fun SettingsScreen(
                     Hairline()
                     KeyValueRow(label = "Persistence", caption = "Room (6 tables) + Preferences DataStore")
                     Hairline()
-                    KeyValueRow(label = "Network", caption = "Retrofit + kotlinx.serialization · iTunes Lookup, GitHub REST · OkHttp WebSocket")
+                    KeyValueRow(label = "Network", caption = "Retrofit + kotlinx.serialization · iTunes Lookup, GitHub REST, GitLab CI API · OkHttp WebSocket")
                     Hairline()
                     KeyValueRow(label = "Background", caption = "WorkManager periodic + one-time requests, notifications")
                     Hairline()
@@ -246,7 +329,7 @@ fun SettingsScreen(
     if (showResetDialog) {
         ConfirmDialog(
             title = "Reset demo data?",
-            text = "All apps and releases you added will be deleted and the four demo apps restored.",
+            text = "All apps and releases you added will be deleted and the five demo apps restored.",
             confirmLabel = "Reset",
             onConfirm = {
                 showResetDialog = false
@@ -254,6 +337,26 @@ fun SettingsScreen(
             },
             onDismiss = { showResetDialog = false },
         )
+    }
+}
+
+/** A token field: hidden by default, with an eye toggle; never logged, never shown in a snackbar. */
+@Composable
+private fun SecretField(value: String, onValueChange: (String) -> Unit, label: String, supportingText: String) {
+    var visible by rememberSaveable { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        AppTextField(
+            value = value,
+            onValueChange = onValueChange,
+            label = label,
+            supportingText = supportingText,
+            textStyle = MonoText.medium,
+            visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(modifier = Modifier.width(4.dp))
+        LinkButton(text = if (visible) "Hide" else "Show", onClick = { visible = !visible })
     }
 }
 

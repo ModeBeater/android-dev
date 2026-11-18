@@ -145,6 +145,63 @@ fun RolloutDialog(
     }
 }
 
+/**
+ * "Start build" for an app linked to a GitLab project: which branch, and whether to start a
+ * new pipeline (trigger token / `api` scope) or attach the track to the branch's latest one.
+ */
+@Composable
+fun StartBuildDialog(
+    platform: Platform,
+    project: String,
+    defaultRef: String,
+    canTrigger: Boolean,
+    onConfirm: (ref: String, trigger: Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = ReleaseFlowTheme.colors
+    var ref by rememberSaveable { mutableStateOf(defaultRef) }
+    var trigger by rememberSaveable { mutableStateOf(canTrigger) }
+
+    AppDialog(
+        title = "Build ${platform.label} on GitLab",
+        onDismiss = onDismiss,
+        confirmLabel = if (trigger) "Run pipeline" else "Attach",
+        onConfirm = { onConfirm(ref.trim(), trigger) },
+        confirmEnabled = ref.isNotBlank(),
+    ) {
+        Column {
+            Text(text = project, style = MonoText.small, color = colors.textSecondary)
+            Spacer(modifier = Modifier.height(10.dp))
+            AppTextField(
+                value = ref,
+                onValueChange = { ref = it },
+                label = "Branch or tag",
+                placeholder = "feature/pb-123",
+                supportingText = "Builds run on feature/fix/hotfix and production branches",
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            SegmentedPills(
+                options = listOf(true, false),
+                selected = trigger,
+                label = { if (it) "New pipeline" else "Latest pipeline" },
+                onSelect = { trigger = it },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = if (trigger) {
+                    if (canTrigger) "Starts a pipeline with the trigger token; the build job is manual — run it from the pipeline screen."
+                    else "No trigger token: the personal token must have the api scope."
+                } else {
+                    "Links this track to the newest pipeline on the branch and follows its jobs."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textTertiary,
+            )
+        }
+    }
+}
+
 /** Choose which platform a new checklist item applies to. */
 @Composable
 fun PlatformPicker(

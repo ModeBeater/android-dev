@@ -1,0 +1,93 @@
+package kz.kbtu.releaseflow.domain.model
+
+/** Status of a CI pipeline or job, as GitLab reports it (`status` field). */
+enum class CiStatus(val label: String, val isFinished: Boolean, val isRed: Boolean = false) {
+    Created("created", false),
+    WaitingForResource("waiting", false),
+    Preparing("preparing", false),
+    Pending("pending", false),
+    Running("running", false),
+    Scheduled("scheduled", false),
+    Manual("manual", false),
+    Success("success", true),
+    Failed("failed", true, isRed = true),
+    Canceled("canceled", true, isRed = true),
+    Skipped("skipped", true),
+    Unknown("unknown", false);
+
+    companion object {
+        fun parse(raw: String?): CiStatus = when (raw) {
+            "created" -> Created
+            "waiting_for_resource" -> WaitingForResource
+            "preparing" -> Preparing
+            "pending" -> Pending
+            "running" -> Running
+            "scheduled" -> Scheduled
+            "manual" -> Manual
+            "success" -> Success
+            "failed" -> Failed
+            "canceled", "cancelled" -> Canceled
+            "skipped" -> Skipped
+            else -> Unknown
+        }
+    }
+}
+
+/** A CI project (GitLab), identified by its numeric id or "group/name" path. */
+data class CiProject(
+    val id: Long,
+    val name: String,
+    val path: String,
+    val webUrl: String,
+    val defaultBranch: String?,
+)
+
+/**
+ * One pipeline run. GitLab shows and links pipelines by their global `id` ("#1234"), which is
+ * also what the API takes; `number` is the per-project counter (`iid`), shown as "run 57".
+ */
+data class CiPipeline(
+    val id: Long,
+    val number: Long,
+    val status: CiStatus,
+    val ref: String,
+    val sha: String,
+    val webUrl: String,
+    val createdAt: Long?,
+    val updatedAt: Long?,
+    val durationSec: Int?,
+) {
+    val label: String
+        get() = "#$id"
+
+    companion object {
+        /** "#1234" → 1234; null for the simulation's "pipeline-…" ids. */
+        fun idFromLabel(label: String): Long? = label.removePrefix("#").toLongOrNull()
+    }
+}
+
+/** One job of a pipeline (a `.gitlab-ci.yml` entry). */
+data class CiJob(
+    val id: Long,
+    val name: String,
+    val stage: String,
+    val status: CiStatus,
+    val webUrl: String?,
+    val durationSec: Int?,
+    val allowFailure: Boolean,
+) {
+    /** Which platform this job builds or deploys, by naming convention (`build:mobile:ios:dev`). */
+    val platform: Platform?
+        get() = when {
+            !name.contains("mobile") -> null
+            name.contains("ios") -> Platform.IOS
+            name.contains("android") -> Platform.ANDROID
+            else -> null
+        }
+
+    val isBuild: Boolean get() = name.startsWith("build")
+    val isDeploy: Boolean get() = name.startsWith("deploy")
+}
+
+/** A branch of the repository, offered when starting a build. */
+data class CiBranch(val name: String, val isDefault: Boolean, val isProtected: Boolean)

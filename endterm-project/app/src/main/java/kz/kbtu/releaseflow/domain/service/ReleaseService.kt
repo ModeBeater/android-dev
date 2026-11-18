@@ -2,6 +2,7 @@ package kz.kbtu.releaseflow.domain.service
 
 import kotlinx.coroutines.delay
 import kz.kbtu.releaseflow.domain.model.ChecklistItem
+import kz.kbtu.releaseflow.domain.model.MobileApp
 import kz.kbtu.releaseflow.domain.model.Platform
 import kz.kbtu.releaseflow.domain.model.PlatformTrack
 import kz.kbtu.releaseflow.domain.model.Release
@@ -9,28 +10,40 @@ import kz.kbtu.releaseflow.domain.model.ReleaseStage
 import kz.kbtu.releaseflow.domain.model.StageEvent
 import kz.kbtu.releaseflow.domain.model.TrackAction
 
+/** The outcome of a workflow action: the stage the track moves to and an optional note for the history / snackbar. */
+data class Transition(val stage: ReleaseStage, val note: String? = null)
+
 /**
- * The outside world: CI server and the two stores' review queues.
+ * The outside world: the CI server and the two stores' review queues.
  *
- * Still simulated in this version: neither App Store Connect nor the Play Console has a
- * public read API without a developer account. The live store *listing* (version, rating,
- * release notes) is real, see `StoreRepository`.
+ * [SimulatedStoreGateway] answers for apps without a configured CI project; the GitLab
+ * implementation (data layer) answers for apps linked to a real pipeline. The review queue
+ * stays simulated: neither App Store Connect nor the Play Console has a public read API
+ * without a developer account.
  */
 interface StoreGateway {
-    suspend fun checkCi(release: Release, track: PlatformTrack): ReleaseStage
+    /** Starts (or attaches) a build for the track; `ref` and `trigger` are ignored by the simulation. */
+    suspend fun startBuild(app: MobileApp, release: Release, track: PlatformTrack, ref: String?, trigger: Boolean): Transition
+
+    /** Asks CI where the running build is; an unchanged stage means "still running". */
+    suspend fun checkCi(app: MobileApp, release: Release, track: PlatformTrack): Transition
+
     suspend fun checkReview(release: Release, track: PlatformTrack): ReleaseStage
 }
 
 /**
- * Deterministic simulation: CI always succeeds; the "reviewer" rejects the build when a
- * checklist item that maps to a store guideline is still unchecked — so the checklist is
- * not decoration, it decides the outcome of the review.
+ * Deterministic simulation: a build always starts and CI always succeeds; the "reviewer"
+ * rejects the build when a checklist item that maps to a store guideline is still unchecked —
+ * so the checklist is not decoration, it decides the outcome of the review.
  */
 class SimulatedStoreGateway(private val latencyMs: Long = 1_200) : StoreGateway {
 
-    override suspend fun checkCi(release: Release, track: PlatformTrack): ReleaseStage {
+    override suspend fun startBuild(app: MobileApp, release: Release, track: PlatformTrack, ref: String?, trigger: Boolean): Transition =
+        Transition(ReleaseStage.Building("pipeline-${release.id}${track.platform.ordinal}"), note = "simulated CI")
+
+    override suspend fun checkCi(app: MobileApp, release: Release, track: PlatformTrack): Transition {
         delay(latencyMs)
-        return ReleaseStage.Testing(track.platform.testingChannel)
+        return Transition(ReleaseStage.Testing(track.platform.testingChannel), note = "simulated CI")
     }
 
     override suspend fun checkReview(release: Release, track: PlatformTrack): ReleaseStage {
@@ -49,9 +62,6 @@ class SimulatedStoreGateway(private val latencyMs: Long = 1_200) : StoreGateway 
         }
     }
 }
-
-/** The outcome of a workflow action: the stage the track moves to and an optional history note. */
-data class Transition(val stage: ReleaseStage, val note: String? = null)
 
 /**
  * Business rules of the release workflow. Pure Kotlin, no Android, no mutation: every
@@ -107,7 +117,6 @@ class ReleaseService(private val clock: () -> Long = System::currentTimeMillis) 
         val track = release.track(platform) ?: throw IllegalArgumentException("No ${platform.label} track")
         check(action in track.actions) { "${action.label} is not allowed while ${track.stage.label}" }
         return when (action) {
-            TrackAction.StartBuild -> Transition(ReleaseStage.Building("pipeline-${release.id}${platform.ordinal}"))
             TrackAction.Submit -> Transition(ReleaseStage.Submitted)
             TrackAction.Resubmit -> Transition(ReleaseStage.Submitted, note = "resubmitted after rejection")
             TrackAction.Release -> Transition(ReleaseStage.Live)
@@ -120,18 +129,25 @@ class ReleaseService(private val clock: () -> Long = System::currentTimeMillis) 
             }
             TrackAction.Halt -> Transition(ReleaseStage.Halted((track.stage as ReleaseStage.RollingOut).percent))
             TrackAction.Resume -> Transition(ReleaseStage.RollingOut((track.stage as ReleaseStage.Halted).percent))
-            TrackAction.CheckCi, TrackAction.CheckReview ->
+            TrackAction.StartBuild, TrackAction.CheckCi, TrackAction.CheckReview ->
                 throw IllegalStateException("${action.label} must be run through the gateway")
         }
     }
 
+    /** Starts a build through CI (real or simulated); `ref` is the branch or tag to build. */
+    suspend fun startBuild(app: MobileApp, release: Release, platform: Platform, ref: String?, trigger: Boolean, gateway: StoreGateway): Transition {
+        val track = release.track(platform) ?: throw IllegalArgumentException("No ${platform.label} track")
+        check(TrackAction.StartBuild in track.actions) { "Start build is not allowed while ${track.stage.label}" }
+        return gateway.startBuild(app, release, track, ref, trigger)
+    }
+
     /** Asks CI or the store (suspending) and returns their answer; unchanged stage means "still waiting". */
-    suspend fun askGateway(release: Release, platform: Platform, action: TrackAction, gateway: StoreGateway): ReleaseStage {
+    suspend fun askGateway(app: MobileApp, release: Release, platform: Platform, action: TrackAction, gateway: StoreGateway): Transition {
         val track = release.track(platform) ?: throw IllegalArgumentException("No ${platform.label} track")
         check(action in track.actions) { "${action.label} is not allowed while ${track.stage.label}" }
         return when (action) {
-            TrackAction.CheckCi -> gateway.checkCi(release, track)
-            TrackAction.CheckReview -> gateway.checkReview(release, track)
+            TrackAction.CheckCi -> gateway.checkCi(app, release, track)
+            TrackAction.CheckReview -> Transition(gateway.checkReview(release, track))
             else -> throw IllegalStateException("${action.label} is not an external action")
         }
     }
