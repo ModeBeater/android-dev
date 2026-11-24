@@ -248,8 +248,8 @@ fun SettingsScreen(
                     AppTextField(
                         value = form.defaultRef,
                         onValueChange = { value -> viewModel.onGitLabChange { it.copy(defaultRef = value) } },
-                        label = "Default branch to build",
-                        placeholder = "project default when empty",
+                        label = "Default branch to build (optional)",
+                        placeholder = "newest feature/fix/hotfix branch when empty",
                         textStyle = MonoText.medium,
                     )
                     Spacer(modifier = Modifier.height(8.dp))

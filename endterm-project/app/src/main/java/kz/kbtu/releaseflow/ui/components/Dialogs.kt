@@ -1,24 +1,42 @@
 package kz.kbtu.releaseflow.ui.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kz.kbtu.releaseflow.domain.model.CiBranch
 import kz.kbtu.releaseflow.domain.model.Platform
+import kz.kbtu.releaseflow.domain.util.ageText
+import kz.kbtu.releaseflow.ui.BranchListState
 import kz.kbtu.releaseflow.ui.theme.MonoText
 import kz.kbtu.releaseflow.ui.theme.ReleaseFlowTheme
 
@@ -146,8 +164,9 @@ fun RolloutDialog(
 }
 
 /**
- * "Start build" for an app linked to a GitLab project: which branch, and whether to start a
- * new pipeline (trigger token / `api` scope) or attach the track to the branch's latest one.
+ * "Start build" for an app linked to a GitLab project: pick one of the recently changed
+ * branches (newest commit first, loaded from GitLab) or type any ref, and choose whether to
+ * start a new pipeline (trigger token / `api` scope) or attach the track to the branch's latest one.
  */
 @Composable
 fun StartBuildDialog(
@@ -155,19 +174,35 @@ fun StartBuildDialog(
     project: String,
     defaultRef: String,
     canTrigger: Boolean,
+    branches: BranchListState,
+    onRetryBranches: () -> Unit,
     onConfirm: (ref: String, trigger: Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val colors = ReleaseFlowTheme.colors
     var ref by rememberSaveable { mutableStateOf(defaultRef) }
     var trigger by rememberSaveable { mutableStateOf(canTrigger) }
+    var preselected by rememberSaveable { mutableStateOf(defaultRef.isNotBlank()) }
+
+    val loaded = (branches as? BranchListState.Loaded)?.takeIf { it.project == project }?.branches.orEmpty()
+    // No default branch configured: propose the newest branch on which the pipeline actually builds.
+    LaunchedEffect(loaded) {
+        if (!preselected && loaded.isNotEmpty()) {
+            ref = (loaded.firstOrNull { it.buildsRun } ?: loaded.first()).name
+            preselected = true
+        }
+    }
+    val query = ref.trim()
+    val shown = loaded
+        .filter { query.isEmpty() || it.name == query || it.name.contains(query, ignoreCase = true) }
+        .take(10)
 
     AppDialog(
         title = "Build ${platform.label} on GitLab",
         onDismiss = onDismiss,
         confirmLabel = if (trigger) "Run pipeline" else "Attach",
-        onConfirm = { onConfirm(ref.trim(), trigger) },
-        confirmEnabled = ref.isNotBlank(),
+        onConfirm = { onConfirm(query, trigger) },
+        confirmEnabled = query.isNotEmpty(),
     ) {
         Column {
             Text(text = project, style = MonoText.small, color = colors.textSecondary)
@@ -176,9 +211,44 @@ fun StartBuildDialog(
                 value = ref,
                 onValueChange = { ref = it },
                 label = "Branch or tag",
-                placeholder = "feature/pb-123",
-                supportingText = "Builds run on feature/fix/hotfix and production branches",
+                placeholder = "type to search",
+                textStyle = MonoText.medium,
             )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(text = "Recent branches", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
+            Spacer(modifier = Modifier.height(4.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 220.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                when (branches) {
+                    is BranchListState.Loading, BranchListState.Idle -> Row(
+                        modifier = Modifier.padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = colors.accent)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(text = "Loading branches…", style = MaterialTheme.typography.bodySmall, color = colors.textTertiary)
+                    }
+                    is BranchListState.Error -> Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                        Text(text = branches.message, style = MaterialTheme.typography.bodySmall, color = colors.danger)
+                        LinkButton(text = "Retry", onClick = onRetryBranches)
+                    }
+                    is BranchListState.Loaded -> {
+                        if (shown.isEmpty()) {
+                            Text(
+                                text = if (loaded.isEmpty()) "No branches found" else "No branch matches — the typed name is used as is",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textTertiary,
+                                modifier = Modifier.padding(vertical = 8.dp),
+                            )
+                        }
+                        shown.forEach { branch -> BranchRow(branch = branch, selected = branch.name == query, onClick = { ref = branch.name }) }
+                    }
+                }
+            }
             Spacer(modifier = Modifier.height(8.dp))
             SegmentedPills(
                 options = listOf(true, false),
@@ -199,6 +269,46 @@ fun StartBuildDialog(
                 color = colors.textTertiary,
             )
         }
+    }
+}
+
+/** One branch: name, age of its last commit and the commit title; dimmed when the pipeline has no build jobs there. */
+@Composable
+private fun BranchRow(branch: CiBranch, selected: Boolean, onClick: () -> Unit) {
+    val colors = ReleaseFlowTheme.colors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.small)
+            .background(if (selected) colors.tint(colors.accent) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = branch.name,
+                style = MonoText.medium,
+                color = if (branch.buildsRun) colors.textPrimary else colors.textTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (branch.isDefault) {
+                Spacer(modifier = Modifier.width(6.dp))
+                AppPill(label = "default", color = colors.textSecondary, dense = true)
+            }
+        }
+        Text(
+            text = listOfNotNull(
+                branch.lastCommitAt?.let { "${it.ageText()} ago" },
+                branch.lastCommitTitle,
+                if (!branch.buildsRun) "no build jobs on this branch" else null,
+            ).joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.textTertiary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

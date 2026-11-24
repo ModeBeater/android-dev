@@ -35,8 +35,8 @@ data class Settings(
  * Where the real CI lives. Defaults come from `local.properties` (gitignored) through
  * `BuildConfig`, so a developer build is pre-configured without a single secret in git;
  * whatever is typed on the Settings screen overrides them. `triggerToken` is a pipeline
- * trigger token (starts pipelines without the `api` scope); `defaultRef` is the branch
- * offered in the "Start build" dialog (the project's default branch when blank).
+ * trigger token (starts pipelines without the `api` scope); `defaultRef` optionally pre-selects
+ * a branch in the "Start build" dialog (otherwise the newest branch that builds is proposed).
  */
 data class GitLabConfig(
     val host: String = BuildConfig.GITLAB_HOST,

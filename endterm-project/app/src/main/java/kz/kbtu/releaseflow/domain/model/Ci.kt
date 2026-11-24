@@ -89,5 +89,16 @@ data class CiJob(
     val isDeploy: Boolean get() = name.startsWith("deploy")
 }
 
-/** A branch of the repository, offered when starting a build. */
-data class CiBranch(val name: String, val isDefault: Boolean, val isProtected: Boolean)
+/** A branch of the repository, offered when starting a build; newest commit first in the list. */
+data class CiBranch(
+    val name: String,
+    val isDefault: Boolean,
+    val isProtected: Boolean,
+    val lastCommitAt: Long? = null,
+    val lastCommitTitle: String? = null,
+    val lastCommitAuthor: String? = null,
+) {
+    /** The ProsperPay rules: build jobs exist on feature/fix/hotfix branches and on production. */
+    val buildsRun: Boolean
+        get() = name == "production" || name.startsWith("feature") || name.startsWith("fix") || name.startsWith("hotfix")
+}

@@ -33,11 +33,12 @@ interface GitLabApi {
     @GET("projects/{project}")
     suspend fun project(@Path("project") project: String): GitLabProjectDto
 
+    /** Branches come sorted by name; the app re-sorts them by the date of their last commit. */
     @GET("projects/{project}/repository/branches")
     suspend fun branches(
         @Path("project") project: String,
         @Query("search") search: String? = null,
-        @Query("per_page") perPage: Int = 50,
+        @Query("per_page") perPage: Int = 100,
     ): List<GitLabBranchDto>
 
     @GET("projects/{project}/pipelines")
@@ -108,6 +109,15 @@ data class GitLabBranchDto(
     val name: String,
     val default: Boolean = false,
     val protected: Boolean = false,
+    val commit: GitLabCommitDto? = null,
+)
+
+@Serializable
+data class GitLabCommitDto(
+    @SerialName("short_id") val shortId: String = "",
+    val title: String = "",
+    @SerialName("committed_date") val committedDate: String? = null,
+    @SerialName("author_name") val authorName: String? = null,
 )
 
 @Serializable

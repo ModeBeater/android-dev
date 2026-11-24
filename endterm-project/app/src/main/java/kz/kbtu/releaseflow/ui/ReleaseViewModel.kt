@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kz.kbtu.releaseflow.data.repository.CiException
+import kz.kbtu.releaseflow.data.repository.CiRepository
 import kz.kbtu.releaseflow.data.repository.ReleaseData
 import kz.kbtu.releaseflow.data.repository.ReleaseRepository
 import kz.kbtu.releaseflow.data.repository.SettingsRepository
@@ -34,6 +35,7 @@ import kz.kbtu.releaseflow.ui.navigation.Routes
 class ReleaseViewModel(
     private val repository: ReleaseRepository,
     private val settings: SettingsRepository,
+    private val ci: CiRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ReleaseUiState())
@@ -102,6 +104,25 @@ class ReleaseViewModel(
         val transition = repository.startBuild(releaseId, platform, ref, trigger)
         "${platform.label}: ${transition.stage.label} ${(transition.stage as? ReleaseStage.Building)?.pipeline.orEmpty()}" +
             (transition.note?.let { " — $it" } ?: "")
+    }
+
+    /**
+     * Loads the project's branches for the "Start build" dialog (newest commit first). Cached
+     * in the state per project; `force` reloads, e.g. after a network error.
+     */
+    fun loadBranches(project: String, force: Boolean = false) {
+        val current = _uiState.value.branches
+        if (!force && current is BranchListState.Loaded && current.project == project) return
+        if (current is BranchListState.Loading && current.project == project) return
+        _uiState.update { it.copy(branches = BranchListState.Loading(project)) }
+        viewModelScope.launch {
+            val result = try {
+                BranchListState.Loaded(project, ci.branches(project))
+            } catch (e: CiException) {
+                BranchListState.Error(project, e.message ?: "Could not load branches")
+            }
+            _uiState.update { if ((it.branches as? BranchListState.Loading)?.project == project) it.copy(branches = result) else it }
+        }
     }
 
     private fun describe(platform: Platform, transition: Transition): String {

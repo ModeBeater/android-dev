@@ -33,6 +33,8 @@ interface CiRepository {
     suspend fun testConnection(): String
 
     suspend fun project(project: String): CiProject
+
+    /** Up to 100 branches, newest commit first (the dialog shows the top of the list). */
     suspend fun branches(project: String, search: String? = null): List<CiBranch>
     suspend fun pipelines(project: String, ref: String? = null): List<CiPipeline>
     suspend fun pipeline(project: String, pipelineId: Long): CiPipeline
@@ -79,7 +81,18 @@ class GitLabCiRepository(private val settings: SettingsRepository) : CiRepositor
     }
 
     override suspend fun branches(project: String, search: String?): List<CiBranch> = call {
-        api().branches(project, search).map { CiBranch(it.name, it.default, it.protected) }
+        api().branches(project, search)
+            .map {
+                CiBranch(
+                    name = it.name,
+                    isDefault = it.default,
+                    isProtected = it.protected,
+                    lastCommitAt = it.commit?.committedDate.toEpochMillis(),
+                    lastCommitTitle = it.commit?.title?.takeIf { title -> title.isNotBlank() },
+                    lastCommitAuthor = it.commit?.authorName,
+                )
+            }
+            .sortedByDescending { it.lastCommitAt ?: 0L }
     }
 
     override suspend fun pipelines(project: String, ref: String?): List<CiPipeline> = call {

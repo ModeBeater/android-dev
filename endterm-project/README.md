@@ -27,7 +27,7 @@ screens and the design system on in-memory data. Part 2 turns it into a complete
 | **Apps and releases CRUD** (new) | Create, edit and delete apps and releases through forms with validation (unique name / version, bundle-id and date formats); deletions ask for confirmation and cascade through the database. |
 | **New app with lookup** (new) | Type a bundle id, tap **Look up**: the iTunes API fills the name and shows the listing before the app is saved. Unknown ids are a state, not an error ("Not on the App Store"). |
 | **GitHub releases** (new) | Link a public repository to an app and browse its releases (tag, name, date, author, pre-release/draft, assets and downloads, notes) with pull-to-refresh. **Track 7.60.0** imports a release as a tracked release; already-tracked versions link to their release. |
-| **Real CI: GitLab pipelines** (new) | An app can be linked to a GitLab project (`group/name` or id). **Start build** then starts a real pipeline on a chosen branch (pipeline trigger token) or attaches the track to the branch's latest pipeline; **Check CI status** reads the pipeline and its jobs and maps them onto the workflow (*Building → Testing* when `deploy:mobile:<platform>:*` succeeded, *Build failed* when a job went red, with the reason). The **Pipeline** screen shows status, jobs (manual ones can be run) and the live job log, polled every 4 s while something runs; the background worker applies pipeline results and notifies. Apps without a project keep the deterministic simulation. |
+| **Real CI: GitLab pipelines** (new) | An app can be linked to a GitLab project (`group/name` or id). **Start build** lists the project's recently changed branches (newest commit first, branches without build jobs dimmed) and starts a real pipeline on the chosen one (pipeline trigger token) or attaches the track to the branch's latest pipeline; **Check CI status** reads the pipeline and its jobs and maps them onto the workflow (*Building → Testing* when `deploy:mobile:<platform>:*` succeeded, *Build failed* when a job went red, with the reason). The **Pipeline** screen shows status, jobs (manual ones can be run) and the live job log, polled every 4 s while something runs; the background worker applies pipeline results and notifies. Apps without a project keep the deterministic simulation. |
 | **Live build log** (new) | While a simulated track is *Building*, a WebSocket connection streams the pipeline's log lines; a line can be pushed through the socket by hand. |
 | **Settings** (new) | Background sync on/off and interval, App Store storefront (KZ/US/RU), notifications (asks for the Android 13 permission), **Sync now** with the live WorkManager status and the last sync summary, the **GitLab CI** connection (host, tokens as password fields, default branch, *Test connection*), reset of the demo data. |
 | **Dashboard, statistics** (Part 1 + ) | The attention list now also shows store versions that are newer than anything tracked. |
@@ -100,8 +100,8 @@ opens from the app → **Start build → Live build log** (WebSocket) → **Sett
 runs, status changes `ENQUEUED → RUNNING → SUCCEEDED`, a notification arrives) → kill the app and reopen:
 everything is still there (Room). Then **Apps → New app**, type `ph.telegra.Telegraph`, **Look up**.
 
-With a GitLab connection configured: **Apps → Prosper Business → 1.3.0 → Start build** (iOS) → choose
-the branch, **Run pipeline** → the track is *Building #id* → **Pipeline #id · jobs and log** (status, jobs,
+With a GitLab connection configured: **Apps → Prosper Business → 1.3.0 → Start build** (iOS) → pick
+one of the recent branches (or type any ref), **Run pipeline** → the track is *Building #id* → **Pipeline #id · jobs and log** (status, jobs,
 log polled live; **Run** on the manual build job) → **Update release stage** / **Check CI status** → the
 track moves to *Testing (TestFlight)* or *Build failed* with the job that went red.
 
@@ -117,7 +117,7 @@ Nothing secret is in the repository. The app reads the GitLab connection from tw
    gitlab.host=https://gitlab.example.com
    gitlab.token=glpat-…            # Personal access token, scope read_api (api to run manual jobs)
    gitlab.trigger_token=glptt-…    # Project → Settings → CI/CD → Pipeline trigger tokens (optional)
-   gitlab.default_ref=feature/pb-123
+   gitlab.default_ref=feature/pb-123   # optional: pre-selects a branch in the dialog
    ```
 
 What each token allows: `read_api` is enough to follow pipelines and read job logs; starting a pipeline

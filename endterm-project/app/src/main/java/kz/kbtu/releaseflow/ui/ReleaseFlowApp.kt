@@ -267,6 +267,7 @@ fun ReleaseFlowApp(viewModel: ReleaseViewModel = viewModel(factory = AppViewMode
                         releaseId = releaseId,
                         onAction = { platform, action, percent -> viewModel.runAction(releaseId, platform, action, percent) },
                         onStartBuild = { platform, ref, trigger -> viewModel.startBuild(releaseId, platform, ref, trigger) },
+                        onLoadBranches = { project, force -> viewModel.loadBranches(project, force) },
                         gitLabDefaultRef = state.gitLab.defaultRef,
                         gitLabCanTrigger = state.gitLab.canTrigger,
                         onOpenChecklist = { navController.navigate(Routes.checklist(releaseId)) },

@@ -2,6 +2,7 @@ package kz.kbtu.releaseflow.ui
 
 import kz.kbtu.releaseflow.data.repository.GitLabConfig
 import kz.kbtu.releaseflow.domain.model.ChecklistItem
+import kz.kbtu.releaseflow.domain.model.CiBranch
 import kz.kbtu.releaseflow.domain.model.Platform
 import kz.kbtu.releaseflow.domain.model.ReleaseStage
 import kz.kbtu.releaseflow.domain.model.StageEvent
@@ -83,6 +84,14 @@ data class AppUi(
         get() = releases.firstOrNull()
 }
 
+/** The branches of a GitLab project, loaded for the "Start build" dialog. */
+sealed interface BranchListState {
+    data object Idle : BranchListState
+    data class Loading(val project: String) : BranchListState
+    data class Loaded(val project: String, val branches: List<CiBranch>) : BranchListState
+    data class Error(val project: String, val message: String) : BranchListState
+}
+
 /** Something the release manager should look at today. */
 data class AttentionItem(
     val releaseId: Int?,
@@ -121,6 +130,7 @@ data class ReleaseUiState(
     val message: UiMessage? = null,
     val navigation: NavigationEvent? = null,
     val gitLab: GitLabConfig = GitLabConfig(),              // from Settings; decides what "Start build" offers
+    val branches: BranchListState = BranchListState.Idle,   // recent branches for the "Start build" dialog
     val now: Long = System.currentTimeMillis(),
 ) {
     fun app(appId: Int): AppUi? = apps.firstOrNull { it.id == appId }

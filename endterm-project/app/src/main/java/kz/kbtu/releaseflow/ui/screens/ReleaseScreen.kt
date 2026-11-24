@@ -24,6 +24,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -75,6 +76,7 @@ fun ReleaseScreen(
     releaseId: Int,
     onAction: (Platform, TrackAction, Int?) -> Unit,
     onStartBuild: (Platform, String, Boolean) -> Unit,
+    onLoadBranches: (project: String, force: Boolean) -> Unit,
     gitLabDefaultRef: String,
     gitLabCanTrigger: Boolean,
     onOpenChecklist: () -> Unit,
@@ -199,11 +201,15 @@ fun ReleaseScreen(
 
     val buildTrack = release.tracks.firstOrNull { it.platform.name == buildFor }
     if (buildTrack != null && release.ciProject != null) {
+        // Fetch the branch list as the dialog opens (cached in the ViewModel per project).
+        LaunchedEffect(release.ciProject) { onLoadBranches(release.ciProject, false) }
         StartBuildDialog(
             platform = buildTrack.platform,
             project = release.ciProject,
             defaultRef = gitLabDefaultRef,
             canTrigger = gitLabCanTrigger,
+            branches = state.branches,
+            onRetryBranches = { onLoadBranches(release.ciProject, true) },
             onConfirm = { ref, trigger ->
                 buildFor = ""
                 onStartBuild(buildTrack.platform, ref, trigger)

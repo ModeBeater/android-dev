@@ -23,7 +23,7 @@ import kz.kbtu.releaseflow.ui.screens.SettingsViewModel
 object AppViewModelProvider {
     val Factory = viewModelFactory {
         initializer {
-            ReleaseViewModel(container().releaseRepository, container().settingsRepository)
+            ReleaseViewModel(container().releaseRepository, container().settingsRepository, container().ciRepository)
         }
         initializer {
             AddAppViewModel(container().releaseRepository, container().storeRepository, container().settingsRepository)
