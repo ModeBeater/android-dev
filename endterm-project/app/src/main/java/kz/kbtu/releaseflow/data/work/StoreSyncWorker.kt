@@ -60,8 +60,17 @@ class StoreSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
         // Second half of the job: every track that is building on a real GitLab pipeline gets
         // the pipeline's verdict applied — the same CheckCi step the user runs by hand.
         var builds = 0
+        var imported = 0
         if (container.ciRepository.isConfigured()) {
             val apps = container.releaseRepository.apps().filter { it.hasCi }.associateBy { it.id }
+            // New versions on the production branch become tracked releases (real history).
+            for (app in apps.values) {
+                try {
+                    imported += container.shippedVersionImporter.importAll(app).imported.size
+                } catch (e: CiException) {
+                    failed++
+                }
+            }
             // `data` opens once the seed has run (Application.onCreate); never wait for it forever.
             val releases = withTimeoutOrNull(10_000) { container.releaseRepository.data.first() }?.releases.orEmpty().filter { it.appId in apps }
             for (release in releases) {
@@ -94,6 +103,7 @@ class StoreSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
         val summary = buildString {
             append("$checked checked")
             if (builds > 0) append(", $builds build${if (builds > 1) "s" else ""} updated")
+            if (imported > 0) append(", $imported version${if (imported > 1) "s" else ""} imported from GitLab")
             if (changed > 0) append(", $changed new version${if (changed > 1) "s" else ""}")
             if (notFound > 0) append(", $notFound not on the store")
             if (failed > 0) append(", $failed failed")

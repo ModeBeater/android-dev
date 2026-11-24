@@ -9,8 +9,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kz.kbtu.releaseflow.data.repository.CiException
+import kz.kbtu.releaseflow.data.repository.CiRepository
 import kz.kbtu.releaseflow.data.repository.ReleaseRepository
 import kz.kbtu.releaseflow.data.repository.SettingsRepository
+import kz.kbtu.releaseflow.data.repository.ShippedVersionImporter
 import kz.kbtu.releaseflow.data.repository.StoreRefresh
 import kz.kbtu.releaseflow.data.repository.StoreRepository
 import kz.kbtu.releaseflow.ui.UiMessage
@@ -25,8 +28,17 @@ sealed interface StoreRefreshState {
     data class Error(val message: String) : StoreRefreshState
 }
 
+/** The automatic "what did production ship?" sync with GitLab, shown on the GitLab row. */
+sealed interface CiSyncState {
+    data object Idle : CiSyncState
+    data object Running : CiSyncState
+    data class Done(val imported: List<String>, val total: Int) : CiSyncState
+    data class Error(val message: String) : CiSyncState
+}
+
 data class AppDetailsUiState(
     val storeRefresh: StoreRefreshState = StoreRefreshState.Idle,
+    val ciSync: CiSyncState = CiSyncState.Idle,
     val deleted: Boolean = false,
     val message: UiMessage? = null,
 )
@@ -42,12 +54,40 @@ class AppDetailsViewModel(
     private val releaseRepository: ReleaseRepository,
     private val storeRepository: StoreRepository,
     private val settingsRepository: SettingsRepository,
+    private val ciRepository: CiRepository,
+    private val importer: ShippedVersionImporter,
 ) : ViewModel() {
 
     val appId: Int = checkNotNull(savedStateHandle[Routes.APP_ID_ARG])
 
     private val _uiState = MutableStateFlow(AppDetailsUiState())
     val uiState: StateFlow<AppDetailsUiState> = _uiState.asStateFlow()
+
+    init {
+        syncWithGitLab()
+    }
+
+    /**
+     * Imports the versions the production pipeline shipped that are not tracked yet. Runs
+     * once when the screen opens (the ViewModel lives as long as the screen) and on demand.
+     */
+    fun syncWithGitLab() {
+        if (_uiState.value.ciSync == CiSyncState.Running) return
+        viewModelScope.launch {
+            val app = releaseRepository.app(appId) ?: return@launch
+            if (!app.hasCi || !ciRepository.isConfigured()) return@launch
+            _uiState.update { it.copy(ciSync = CiSyncState.Running) }
+            val result = try {
+                val outcome = importer.importAll(app)
+                CiSyncState.Done(outcome.imported, outcome.total)
+            } catch (e: CiException) {
+                CiSyncState.Error(e.message ?: "GitLab sync failed")
+            } catch (e: IllegalStateException) {
+                CiSyncState.Error(e.message ?: "GitLab sync failed")
+            }
+            _uiState.update { it.copy(ciSync = result) }
+        }
+    }
 
     fun refreshStore() {
         if (_uiState.value.storeRefresh == StoreRefreshState.Loading) return

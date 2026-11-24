@@ -34,6 +34,9 @@ interface ReleaseRepository {
     suspend fun release(id: Int): Release?
     suspend fun listing(appId: Int): StoreListing?
 
+    /** The versions already tracked for an app (one-shot, for imports). */
+    suspend fun versionsOf(appId: Int): Set<String>
+
     // ---- apps (CRUD) ------------------------------------------------------------
     suspend fun addApp(name: String, bundleId: String, packageName: String, githubRepo: String?, ciProject: String? = null): Int
     suspend fun updateApp(appId: Int, name: String, bundleId: String, packageName: String, githubRepo: String?, ciProject: String?)

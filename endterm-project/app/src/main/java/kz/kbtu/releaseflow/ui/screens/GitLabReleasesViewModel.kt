@@ -11,10 +11,8 @@ import kotlinx.coroutines.launch
 import kz.kbtu.releaseflow.data.repository.CiException
 import kz.kbtu.releaseflow.data.repository.CiRepository
 import kz.kbtu.releaseflow.data.repository.ReleaseRepository
+import kz.kbtu.releaseflow.data.repository.ShippedVersionImporter
 import kz.kbtu.releaseflow.domain.model.CiShippedVersion
-import kz.kbtu.releaseflow.domain.model.Platform
-import kz.kbtu.releaseflow.domain.model.ReleaseStage
-import kz.kbtu.releaseflow.domain.model.StageEvent
 import kz.kbtu.releaseflow.ui.UiMessage
 import kz.kbtu.releaseflow.ui.navigation.Routes
 
@@ -45,6 +43,7 @@ class GitLabReleasesViewModel(
     savedStateHandle: SavedStateHandle,
     private val releaseRepository: ReleaseRepository,
     private val ci: CiRepository,
+    private val importer: ShippedVersionImporter,
 ) : ViewModel() {
 
     val appId: Int = checkNotNull(savedStateHandle[Routes.APP_ID_ARG])
@@ -81,7 +80,7 @@ class GitLabReleasesViewModel(
             }
             _uiState.update { it.copy(isRefreshing = refreshing, list = if (refreshing) it.list else GitLabListState.Loading) }
             val result = try {
-                GitLabListState.Success(ci.shippedVersions(project, PRODUCTION_REF), PRODUCTION_REF)
+                GitLabListState.Success(ci.shippedVersions(project, ShippedVersionImporter.PRODUCTION_REF), ShippedVersionImporter.PRODUCTION_REF)
             } catch (e: CiException) {
                 GitLabListState.Error(e.message ?: "Could not load the pipelines")
             }
@@ -93,42 +92,18 @@ class GitLabReleasesViewModel(
     fun track(shipped: CiShippedVersion) {
         val version = shipped.version
         if (version in _uiState.value.tracking) return
+        val all = (_uiState.value.list as? GitLabListState.Success)?.versions ?: return
         _uiState.update { it.copy(tracking = it.tracking + version) }
         viewModelScope.launch {
             try {
-                val project = checkNotNull(_uiState.value.project)
-                val listing = releaseRepository.listing(appId)
-                val platforms = shipped.platforms.keys.ifEmpty { Platform.entries.toSet() }
-                val createdAt = shipped.firstPipeline.createdAt ?: System.currentTimeMillis()
-
-                val builds = platforms.associateWith { platform ->
-                    val buildJob = shipped.platforms[platform]?.buildJob
-                    val resolved = buildJob?.let { job -> runCatching { ci.resolvedBuildNumber(project, job.id) }.getOrNull() }
-                    resolved ?: shipped.pubspecBuild ?: shipped.firstPipeline.number.toString()
-                }
-
-                val histories = platforms.associateWith { platform -> history(platform, shipped, listing?.version, listing?.releasedAt) }
-
-                val first = shipped.firstPipeline
-                val notes = buildString {
-                    append("Imported from GitLab: production pipeline ${first.label}")
-                    if (first.sha.isNotBlank()) append(" (").append(first.sha.take(8)).append(")")
-                    if (shipped.pipelines.size > 1) append(", ${shipped.pipelines.size} pipelines for this version")
-                }
-
-                releaseRepository.importRelease(
-                    appId = appId,
-                    version = version,
-                    builds = builds,
-                    notes = notes,
-                    createdAt = createdAt,
-                    histories = histories,
-                    checklistDone = shipped.deployedAnywhere,
-                )
+                val app = checkNotNull(releaseRepository.app(appId)) { "Unknown app" }
+                importer.import(app, shipped, all, releaseRepository.listing(appId))
                 showMessage("Now tracking $version")
             } catch (e: CiException) {
                 showMessage(e.message ?: "Could not read the build logs")
             } catch (e: IllegalArgumentException) {
+                showMessage(e.message ?: "Could not create the release")
+            } catch (e: IllegalStateException) {
                 showMessage(e.message ?: "Could not create the release")
             } finally {
                 _uiState.update { it.copy(tracking = it.tracking - version) }
@@ -136,38 +111,28 @@ class GitLabReleasesViewModel(
         }
     }
 
+    /** Imports every version that is not tracked yet. */
+    fun trackAll() {
+        val all = (_uiState.value.list as? GitLabListState.Success)?.versions ?: return
+        val missing = all.filter { it.version !in _uiState.value.trackedVersions }.map { it.version }
+        if (missing.isEmpty() || _uiState.value.tracking.isNotEmpty()) return
+        _uiState.update { it.copy(tracking = it.tracking + missing) }
+        viewModelScope.launch {
+            try {
+                val app = checkNotNull(releaseRepository.app(appId)) { "Unknown app" }
+                val result = importer.importAll(app)
+                showMessage(if (result.imported.isEmpty()) "Nothing new on production" else "Imported ${result.imported.joinToString()}")
+            } catch (e: CiException) {
+                showMessage(e.message ?: "Could not read GitLab")
+            } catch (e: IllegalStateException) {
+                showMessage(e.message ?: "Could not import")
+            } finally {
+                _uiState.update { it.copy(tracking = it.tracking - missing.toSet()) }
+            }
+        }
+    }
+
     fun onMessageShown(id: Long) = _uiState.update { if (it.message?.id == id) it.copy(message = null) else it }
 
     private fun showMessage(text: String) = _uiState.update { it.copy(message = UiMessage(System.nanoTime(), text)) }
-
-    companion object {
-        /** The ProsperPay branch whose pipelines build and deploy the store flavor. */
-        const val PRODUCTION_REF = "production"
-
-        /**
-         * The real stage history of one platform, oldest first. Only facts: Draft when the
-         * production pipeline was created, Building with the pipeline id when the build job
-         * started, Testing when the deploy job finished, Live on iOS only when the App Store
-         * listing is on this very version (its release date comes from iTunes).
-         */
-        fun history(platform: Platform, shipped: CiShippedVersion, storeVersion: String?, storeReleasedAt: Long?): List<StageEvent> {
-            val ship = shipped.platforms[platform]
-            val pipeline = ship?.pipeline ?: shipped.firstPipeline
-            val createdAt = pipeline.createdAt ?: System.currentTimeMillis()
-            val events = mutableListOf(StageEvent(ReleaseStage.Draft, createdAt, "production pipeline ${pipeline.label} created"))
-            var last = createdAt
-            fun add(stage: ReleaseStage, at: Long?, note: String) {
-                last = maxOf(last, at ?: last)
-                events += StageEvent(stage, last, note)
-            }
-            if (ship == null) return events
-            add(ReleaseStage.Building(pipeline.label), ship.buildJob?.startedAt ?: pipeline.createdAt, ship.buildJob?.name ?: "build job")
-            val deployedAt = ship.deployedAt ?: return events
-            add(ReleaseStage.Testing(platform.testingChannel), deployedAt, "${ship.deployJob?.name} succeeded")
-            if (platform == Platform.IOS && storeVersion == shipped.version && storeReleasedAt != null) {
-                add(ReleaseStage.Live, storeReleasedAt, "App Store release date (iTunes)")
-            }
-            return events
-        }
-    }
 }

@@ -57,6 +57,7 @@ class OfflineReleaseRepository(
     override suspend fun app(id: Int): MobileApp? = dao.app(id)?.toDomain()
     override suspend fun release(id: Int): Release? = dao.release(id)?.toDomain()
     override suspend fun listing(appId: Int): StoreListing? = dao.listing(appId)?.toDomain()
+    override suspend fun versionsOf(appId: Int): Set<String> = dao.versionsOf(appId).toSet()
 
     // ---- apps -------------------------------------------------------------------
 

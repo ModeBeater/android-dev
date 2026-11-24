@@ -110,7 +110,13 @@ fun GitLabReleasesScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     item {
-                        SectionHeader(title = "${ui.project} · ${list.ref}", count = list.versions.size)
+                        val missing = list.versions.count { it.version !in ui.trackedVersions }
+                        SectionHeader(
+                            title = "${ui.project} · ${list.ref}",
+                            count = list.versions.size,
+                            actionLabel = if (missing > 0 && ui.tracking.isEmpty()) "Track all ($missing)" else null,
+                            onAction = viewModel::trackAll,
+                        )
                         ui.message?.let { AppPill(label = it.text, color = colors.success, modifier = Modifier.padding(bottom = 4.dp)) }
                     }
                     items(list.versions, key = { it.version }) { shipped ->

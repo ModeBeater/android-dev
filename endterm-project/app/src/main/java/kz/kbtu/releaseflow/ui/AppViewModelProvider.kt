@@ -35,6 +35,8 @@ object AppViewModelProvider {
                 container().releaseRepository,
                 container().storeRepository,
                 container().settingsRepository,
+                container().ciRepository,
+                container().shippedVersionImporter,
             )
         }
         initializer {
@@ -50,7 +52,7 @@ object AppViewModelProvider {
             BuildLogViewModel(this.createSavedStateHandle(), container().releaseRepository, container().buildLogSocket)
         }
         initializer {
-            GitLabReleasesViewModel(this.createSavedStateHandle(), container().releaseRepository, container().ciRepository)
+            GitLabReleasesViewModel(this.createSavedStateHandle(), container().releaseRepository, container().ciRepository, container().shippedVersionImporter)
         }
         initializer {
             PipelineViewModel(this.createSavedStateHandle(), container().releaseRepository, container().ciRepository)

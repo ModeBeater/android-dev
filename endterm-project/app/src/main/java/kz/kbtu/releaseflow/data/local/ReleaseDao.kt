@@ -55,6 +55,9 @@ abstract class ReleaseDao {
     @Query("SELECT EXISTS(SELECT 1 FROM releases WHERE appId = :appId AND version = :version AND id != :excludeId)")
     abstract suspend fun versionExists(appId: Int, version: String, excludeId: Int = 0): Boolean
 
+    @Query("SELECT version FROM releases WHERE appId = :appId")
+    abstract suspend fun versionsOf(appId: Int): List<String>
+
     @Query("SELECT * FROM store_listings WHERE appId = :appId")
     abstract suspend fun listing(appId: Int): StoreListingEntity?
 

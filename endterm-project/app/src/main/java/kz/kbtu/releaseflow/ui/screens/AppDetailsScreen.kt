@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -178,12 +180,27 @@ fun AppDetailsScreen(
                     }
                     Hairline()
                     if (app.ciProject != null) {
+                        val sync = local.ciSync
                         KeyValueRow(
                             label = "GitLab CI · shipped versions",
-                            caption = app.ciProject,
+                            caption = when (sync) {
+                                CiSyncState.Idle -> app.ciProject
+                                CiSyncState.Running -> "${app.ciProject} · syncing with production…"
+                                is CiSyncState.Done -> app.ciProject + " · " + when {
+                                    sync.imported.isNotEmpty() -> "imported ${sync.imported.joinToString()}"
+                                    sync.total == 0 -> "nothing on production yet"
+                                    else -> "up to date (${sync.total} on production)"
+                                }
+                                is CiSyncState.Error -> "${app.ciProject} · ${sync.message}"
+                            },
                             icon = Icons.Default.Build,
-                            iconTint = colors.textSecondary,
+                            iconTint = if (sync is CiSyncState.Error) colors.danger else colors.textSecondary,
                             onClick = onOpenGitLab,
+                            trailing = if (sync == CiSyncState.Running) {
+                                { CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.accent) }
+                            } else {
+                                null
+                            },
                         )
                     } else {
                         KeyValueRow(

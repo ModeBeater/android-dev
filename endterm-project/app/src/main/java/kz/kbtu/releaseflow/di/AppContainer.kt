@@ -11,6 +11,7 @@ import kz.kbtu.releaseflow.data.repository.NetworkStoreRepository
 import kz.kbtu.releaseflow.data.repository.OfflineReleaseRepository
 import kz.kbtu.releaseflow.data.repository.ReleaseRepository
 import kz.kbtu.releaseflow.data.repository.SettingsRepository
+import kz.kbtu.releaseflow.data.repository.ShippedVersionImporter
 import kz.kbtu.releaseflow.data.repository.StoreRepository
 import kz.kbtu.releaseflow.data.repository.settingsDataStore
 import kz.kbtu.releaseflow.data.work.SyncScheduler
@@ -29,6 +30,7 @@ interface AppContainer {
     val storeRepository: StoreRepository
     val settingsRepository: SettingsRepository
     val ciRepository: CiRepository
+    val shippedVersionImporter: ShippedVersionImporter
     val syncScheduler: SyncScheduler
     val buildLogSocket: BuildLogSocket
 }
@@ -47,6 +49,8 @@ class DefaultAppContainer(context: Context) : AppContainer {
     }
 
     override val ciRepository: CiRepository by lazy { GitLabCiRepository(settingsRepository) }
+
+    override val shippedVersionImporter: ShippedVersionImporter by lazy { ShippedVersionImporter(releaseRepository, ciRepository) }
 
     override val storeRepository: StoreRepository by lazy {
         NetworkStoreRepository(Network.itunesApi, Network.gitHubApi, releaseRepository)
