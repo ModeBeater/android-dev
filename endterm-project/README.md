@@ -100,7 +100,7 @@ opens from the app → **Start build → Live build log** (WebSocket) → **Sett
 runs, status changes `ENQUEUED → RUNNING → SUCCEEDED`, a notification arrives) → kill the app and reopen:
 everything is still there (Room). Then **Apps → New app**, type `ph.telegra.Telegraph`, **Look up**.
 
-With a GitLab connection configured: **Apps → Prosper Business → 1.3.0 → Start build** (iOS) → pick
+With a GitLab connection configured: **Apps → Prosper Business → 1.3.1 → Start build** (iOS) → pick
 one of the recent branches (or type any ref), **Run pipeline** → the track is *Building #id* → **Pipeline #id · jobs and log** (status, jobs,
 log polled live; **Run** on the manual build job) → **Update release stage** / **Check CI status** → the
 track moves to *Testing (TestFlight)* or *Build failed* with the job that went red.
