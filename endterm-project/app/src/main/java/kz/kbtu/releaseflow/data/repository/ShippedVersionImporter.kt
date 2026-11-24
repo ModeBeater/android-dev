@@ -18,7 +18,7 @@ data class ImportResult(val imported: List<String>, val skipped: Int, val total:
  *
  * Only facts and clearly marked inferences go into the history:
  * - Draft / Building — the production pipeline's creation and build-job start (GitLab);
- * - Testing — the deploy job's finish time (GitLab);
+ * - Testing — the deploy job's finish time (GitLab); Build failed when the build or deploy job went red;
  * - Live on iOS when the App Store listing is on that version — the store's release date (iTunes);
  * - Live for a version that a newer one has since replaced on production — at its own deploy
  *   time, with the note "inferred: superseded by …", because a version that was shipped and
@@ -124,7 +124,18 @@ class ShippedVersionImporter(
             }
             if (ship == null) return events
             add(ReleaseStage.Building(pipeline.label), ship.buildJob?.startedAt ?: pipeline.createdAt, ship.buildJob?.name ?: "build job")
-            val deployedAt = ship.deployedAt ?: return events
+            val deployedAt = ship.deployedAt
+            if (deployedAt == null) {
+                val deploy = ship.deployJob
+                val build = ship.buildJob
+                when {
+                    deploy != null && deploy.status.isRed ->
+                        add(ReleaseStage.BuildFailed(pipeline.label, "${deploy.name} ${deploy.status.label}"), deploy.finishedAt, "deploy job went red")
+                    build != null && build.status.isRed ->
+                        add(ReleaseStage.BuildFailed(pipeline.label, "${build.name} ${build.status.label}"), build.finishedAt, "build job went red")
+                }
+                return events
+            }
             add(ReleaseStage.Testing(platform.testingChannel), deployedAt, "${ship.deployJob?.name} succeeded")
             when {
                 platform == Platform.IOS && storeVersion == shipped.version && storeReleasedAt != null ->

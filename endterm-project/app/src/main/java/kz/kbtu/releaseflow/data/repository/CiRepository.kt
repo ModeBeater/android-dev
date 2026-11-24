@@ -147,14 +147,13 @@ class GitLabCiRepository(private val settings: SettingsRepository) : CiRepositor
 
     override suspend fun shippedVersions(project: String, ref: String): List<CiShippedVersion> = call {
         val api = api()
-        // 1. Every finished pipeline of the branch (a blocked one never ran its manual build job).
-        val pipelines = api.pipelines(project, ref, perPage = 100)
-            .map { it.toDomain() }
-            .filter { it.status == CiStatus.Success || it.status == CiStatus.Failed }
-        // 2. Their jobs (parallel): keep the pipelines that built or deployed a mobile platform.
+        // 1. Every pipeline of the branch. Its status is useless here: with manual build jobs a
+        //    pipeline that shipped iOS still reads "manual" while the Android job waits.
+        val pipelines = api.pipelines(project, ref, perPage = 100).map { it.toDomain() }
+        // 2. Their jobs (parallel): keep the pipelines where a mobile build or deploy job actually ran.
         val withJobs = coroutineScope {
             pipelines.map { pipeline -> async { pipeline to api.jobs(project, pipeline.id).map { it.toDomain() } } }.awaitAll()
-        }.filter { (_, jobs) -> jobs.any { it.platform != null && (it.isBuild || it.isDeploy) } }
+        }.filter { (_, jobs) -> jobs.any { it.platform != null && (it.isBuild || it.isDeploy) && it.status.hasRun } }
         // 3. The version of each such commit (parallel; cached by sha) → group by version.
         val versioned = coroutineScope {
             withJobs.map { (pipeline, jobs) -> async { Triple(pipeline, jobs, pubspecVersion(api, project, pipeline.sha)) } }.awaitAll()
@@ -164,13 +163,19 @@ class GitLabCiRepository(private val settings: SettingsRepository) : CiRepositor
             val platforms = Platform.entries.mapNotNull { platform ->
                 var best: CiShipment? = null
                 for ((pipeline, jobs, _) in ordered) {
-                    val mine = jobs.filter { it.platform == platform }
+                    val mine = jobs.filter { it.platform == platform && it.status.hasRun }
                     val builds = mine.filter { it.isBuild }.sortedByDescending { it.isProd }
                     val build = builds.firstOrNull { it.status == CiStatus.Success } ?: builds.firstOrNull()
-                    val deploy = mine.filter { it.isDeploy }.sortedByDescending { it.isProd }.firstOrNull { it.status == CiStatus.Success }
+                    val deploys = mine.filter { it.isDeploy }.sortedByDescending { it.isProd }
+                    val deploy = deploys.firstOrNull { it.status == CiStatus.Success } ?: deploys.firstOrNull()   // a red deploy is information too
                     if (build == null && deploy == null) continue
                     val candidate = CiShipment(pipeline, build, deploy)
-                    if (best == null || (best.deployedAt == null && candidate.deployedAt != null)) best = candidate
+                    best = when {
+                        best == null -> candidate
+                        best.deployedAt == null && candidate.deployedAt != null -> candidate
+                        best.deployedAt == null && !best.built && candidate.built -> candidate
+                        else -> best
+                    }
                     if (best.deployedAt != null) break
                 }
                 best?.let { platform to it }

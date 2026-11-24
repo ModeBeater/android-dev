@@ -15,6 +15,10 @@ enum class CiStatus(val label: String, val isFinished: Boolean, val isRed: Boole
     Skipped("skipped", true),
     Unknown("unknown", false);
 
+    /** The job actually started (as opposed to a manual job nobody pressed, or a skipped one). */
+    val hasRun: Boolean
+        get() = this == Running || this == Success || this == Failed || this == Canceled
+
     companion object {
         fun parse(raw: String?): CiStatus = when (raw) {
             "created" -> Created

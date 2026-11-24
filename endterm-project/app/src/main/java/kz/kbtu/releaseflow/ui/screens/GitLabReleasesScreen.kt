@@ -188,11 +188,16 @@ private fun ShippedVersionCard(
                     text = when {
                         ship == null -> "no build on production"
                         ship.deployedAt != null -> "${ship.deployJob?.name} · ${ship.deployedAt?.dayText()} → ${platform.testingChannel}"
+                        ship.deployJob != null -> "${ship.deployJob?.name} ${ship.deployJob?.status?.label}"
                         ship.built -> "built (${ship.buildJob?.name}), not deployed"
                         else -> "${ship.buildJob?.name ?: "build"} ${ship.buildJob?.status?.label ?: ""}"
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (ship?.deployedAt != null) colors.success else colors.textTertiary,
+                    color = when {
+                        ship?.deployedAt != null -> colors.success
+                        ship?.deployJob?.status?.isRed == true || ship?.buildJob?.status?.isRed == true -> colors.danger
+                        else -> colors.textTertiary
+                    },
                     modifier = Modifier.weight(1f),
                 )
             }

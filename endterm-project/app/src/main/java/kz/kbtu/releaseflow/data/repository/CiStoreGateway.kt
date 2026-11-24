@@ -19,7 +19,7 @@ import kz.kbtu.releaseflow.domain.service.Transition
  *
  * How a pipeline of the ProsperPay app maps onto the release stages (see its .gitlab-ci.yml):
  *
- *   tests red / pipeline failed or canceled   → BuildFailed(reason)
+ *   tests red (test stages) / own job red     → BuildFailed(reason)
  *   build:mobile:<platform>:* failed            → BuildFailed(job name)
  *   build job is `manual` (waiting for ▶)       → Building, note "waiting for the manual build job"
  *   build job running / tests running          → Building, note "running: <job>"
@@ -68,7 +68,9 @@ class CiStoreGateway(
         /** Pure decision, kept separate so it can be unit-tested without the network. */
         fun interpret(platform: Platform, stage: ReleaseStage.Building, pipeline: CiPipeline, jobs: List<CiJob>): Transition {
             val mine = jobs.filter { it.platform == platform }
-            val shared = jobs.filter { it.platform == null }          // lint, tests, report: concern both platforms
+            // Jobs without a platform that gate the build: the test stages. A red report/pages/
+            // notification job (stage "report") must not fail a mobile track.
+            val shared = jobs.filter { it.platform == null && it.stage.contains("test", ignoreCase = true) }
             val build = mine.filter { it.isBuild }
             val deploy = mine.filter { it.isDeploy }
 
