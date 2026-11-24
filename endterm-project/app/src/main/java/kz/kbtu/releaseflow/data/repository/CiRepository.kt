@@ -147,36 +147,35 @@ class GitLabCiRepository(private val settings: SettingsRepository) : CiRepositor
 
     override suspend fun shippedVersions(project: String, ref: String): List<CiShippedVersion> = call {
         val api = api()
-        val pipelines = api.pipelines(project, ref, perPage = 30).map { it.toDomain() }.filter { it.status.isFinished }
-        // 1. The version of every pipeline's commit (parallel; cached by sha).
+        // 1. Every finished pipeline of the branch (a blocked one never ran its manual build job).
+        val pipelines = api.pipelines(project, ref, perPage = 100)
+            .map { it.toDomain() }
+            .filter { it.status == CiStatus.Success || it.status == CiStatus.Failed }
+        // 2. Their jobs (parallel): keep the pipelines that built or deployed a mobile platform.
+        val withJobs = coroutineScope {
+            pipelines.map { pipeline -> async { pipeline to api.jobs(project, pipeline.id).map { it.toDomain() } } }.awaitAll()
+        }.filter { (_, jobs) -> jobs.any { it.platform != null && (it.isBuild || it.isDeploy) } }
+        // 3. The version of each such commit (parallel; cached by sha) → group by version.
         val versioned = coroutineScope {
-            pipelines.map { pipeline -> async { pipeline to pubspecVersion(api, project, pipeline.sha) } }.awaitAll()
-        }.mapNotNull { (pipeline, version) -> version?.let { Triple(pipeline, it.first, it.second) } }
-        // 2. Group by version; the jobs of the (up to) four newest pipelines of each version decide what shipped.
-        coroutineScope {
-            versioned.groupBy { it.second }.map { (version, entries) ->
-                async {
-                    val ordered = entries.map { it.first }.sortedByDescending { it.createdAt ?: 0L }
-                    val jobsByPipeline = ordered.take(4).map { pipeline ->
-                        async { pipeline to api.jobs(project, pipeline.id).map { it.toDomain() } }
-                    }.awaitAll()
-                    val platforms = Platform.entries.mapNotNull { platform ->
-                        var best: CiShipment? = null
-                        for ((pipeline, jobs) in jobsByPipeline.asReversed()) {        // oldest first: the first deploy wins
-                            val mine = jobs.filter { it.platform == platform }
-                            val builds = mine.filter { it.isBuild }
-                            val build = builds.firstOrNull { it.status == CiStatus.Success } ?: builds.firstOrNull()
-                            val deploy = mine.filter { it.isDeploy }.firstOrNull { it.status == CiStatus.Success }
-                            if (build == null && deploy == null) continue
-                            val candidate = CiShipment(pipeline, build, deploy)
-                            if (best == null || (best.deployedAt == null && candidate.deployedAt != null)) best = candidate
-                            if (best.deployedAt != null) break
-                        }
-                        best?.let { platform to it }
-                    }.toMap()
-                    CiShippedVersion(version, entries.first().third, ordered, platforms)
+            withJobs.map { (pipeline, jobs) -> async { Triple(pipeline, jobs, pubspecVersion(api, project, pipeline.sha)) } }.awaitAll()
+        }.mapNotNull { (pipeline, jobs, version) -> version?.let { Triple(pipeline, jobs, it) } }
+        versioned.groupBy { it.third.first }.map { (version, entries) ->
+            val ordered = entries.sortedBy { it.first.createdAt ?: 0L }            // oldest first: the first deploy wins
+            val platforms = Platform.entries.mapNotNull { platform ->
+                var best: CiShipment? = null
+                for ((pipeline, jobs, _) in ordered) {
+                    val mine = jobs.filter { it.platform == platform }
+                    val builds = mine.filter { it.isBuild }.sortedByDescending { it.isProd }
+                    val build = builds.firstOrNull { it.status == CiStatus.Success } ?: builds.firstOrNull()
+                    val deploy = mine.filter { it.isDeploy }.sortedByDescending { it.isProd }.firstOrNull { it.status == CiStatus.Success }
+                    if (build == null && deploy == null) continue
+                    val candidate = CiShipment(pipeline, build, deploy)
+                    if (best == null || (best.deployedAt == null && candidate.deployedAt != null)) best = candidate
+                    if (best.deployedAt != null) break
                 }
-            }.awaitAll()
+                best?.let { platform to it }
+            }.toMap()
+            CiShippedVersion(version, entries.first().third.second, ordered.map { it.first }.asReversed(), platforms)
         }.sortedByDescending { it.firstPipeline.createdAt ?: 0L }
     }
 
@@ -194,7 +193,9 @@ class GitLabCiRepository(private val settings: SettingsRepository) : CiRepositor
 
     override suspend fun resolvedBuildNumber(project: String, jobId: Long): String? = call {
         val log = api().trace(project, jobId).use { it.string() }
-        resolvedVersionRegex.find(log)?.groupValues?.get(2) ?: resolvedNumberRegex.find(log)?.groupValues?.get(1)
+        resolvedVersionRegex.find(log)?.groupValues?.get(2)
+            ?: resolvedNumberRegex.find(log)?.groupValues?.get(1)
+            ?: buildNumberArgRegex.find(log)?.groupValues?.get(1)      // "$ flutter build ios … --build-number 61"
     }
 
     /** Turns transport and HTTP errors into one readable [CiException]. */
@@ -217,6 +218,7 @@ class GitLabCiRepository(private val settings: SettingsRepository) : CiRepositor
 private val pubspecVersionRegex = Regex("""^version:\s*([0-9]+(?:\.[0-9]+)*)(?:\+([0-9A-Za-z.]+))?""", RegexOption.MULTILINE)
 private val resolvedVersionRegex = Regex("""Resolved version \S* ?([0-9][0-9.]*)\+([0-9]+)""")
 private val resolvedNumberRegex = Regex("""RESOLVED_BUILD_NUMBER=([0-9]+)""")
+private val buildNumberArgRegex = Regex("""--build-number[ =]+([0-9]+)""")
 
 // ---- DTO → domain ---------------------------------------------------------------------
 

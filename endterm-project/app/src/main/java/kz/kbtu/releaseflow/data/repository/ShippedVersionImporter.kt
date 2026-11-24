@@ -63,8 +63,10 @@ class ShippedVersionImporter(
         val createdAt = shipped.firstPipeline.createdAt ?: System.currentTimeMillis()
 
         val builds = platforms.associateWith { platform ->
-            val buildJob = shipped.platforms[platform]?.buildJob
-            val resolved = buildJob?.let { job -> runCatching { ci.resolvedBuildNumber(project, job.id) }.getOrNull() }
+            val ship = shipped.platforms[platform]
+            val resolved = listOfNotNull(ship?.buildJob, ship?.deployJob).firstNotNullOfOrNull { job ->
+                runCatching { ci.resolvedBuildNumber(project, job.id) }.getOrNull()
+            }
             resolved ?: shipped.pubspecBuild ?: shipped.firstPipeline.number.toString()
         }
         val histories = platforms.associateWith { platform ->

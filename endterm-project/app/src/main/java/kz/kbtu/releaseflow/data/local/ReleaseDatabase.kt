@@ -19,7 +19,7 @@ import androidx.room.RoomDatabase
         ChecklistItemEntity::class,
         StoreListingEntity::class,
     ],
-    version = 4,          // v2: apps.ciProject · v3, v4: same schema, bumped so the refreshed demo seed replaces the old one
+    version = 5,          // v2: apps.ciProject · v3–v5: same schema, bumped so a refreshed seed/import replaces the old data
     exportSchema = false,
 )
 abstract class ReleaseDatabase : RoomDatabase() {

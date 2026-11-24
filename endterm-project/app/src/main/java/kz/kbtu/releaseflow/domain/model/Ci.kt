@@ -78,17 +78,28 @@ data class CiJob(
     val startedAt: Long? = null,
     val finishedAt: Long? = null,
 ) {
-    /** Which platform this job builds or deploys, by naming convention (`build:mobile:ios:dev`). */
+    /** The colon-separated parts of the job name: `deploy:mobile:ios:prod` → [deploy, mobile, ios, prod]. */
+    private val segments: List<String>
+        get() = name.lowercase().split(':').map { it.trim() }
+
+    /**
+     * Which platform this job builds or deploys, by naming convention: a segment `ios` or
+     * `android` (`build:mobile:ios:dev`, and the older `deploy:android:prod`). Web-view and
+     * other non-mobile jobs have no platform.
+     */
     val platform: Platform?
         get() = when {
-            !name.contains("mobile") -> null
-            name.contains("ios") -> Platform.IOS
-            name.contains("android") -> Platform.ANDROID
+            "webview" in segments || "web" in segments -> null
+            "ios" in segments -> Platform.IOS
+            "android" in segments -> Platform.ANDROID
             else -> null
         }
 
-    val isBuild: Boolean get() = name.startsWith("build")
-    val isDeploy: Boolean get() = name.startsWith("deploy")
+    val isBuild: Boolean get() = segments.firstOrNull() == "build"
+    val isDeploy: Boolean get() = segments.firstOrNull() == "deploy"
+
+    /** `prod` jobs ship the store flavor; `dev` jobs ship the test flavor. */
+    val isProd: Boolean get() = "prod" in segments || "production" in segments
 }
 
 /** A branch of the repository, offered when starting a build; newest commit first in the list. */
