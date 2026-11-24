@@ -5,6 +5,7 @@ import kz.kbtu.releaseflow.domain.model.MobileApp
 import kz.kbtu.releaseflow.domain.model.Platform
 import kz.kbtu.releaseflow.domain.model.Release
 import kz.kbtu.releaseflow.domain.model.ReleaseStage
+import kz.kbtu.releaseflow.domain.model.StageEvent
 import kz.kbtu.releaseflow.domain.model.StoreListing
 import kz.kbtu.releaseflow.domain.model.TrackAction
 import kz.kbtu.releaseflow.domain.service.Transition
@@ -42,6 +43,20 @@ interface ReleaseRepository {
 
     // ---- releases (CRUD) ----------------------------------------------------------
     suspend fun createRelease(appId: Int, version: String, builds: Map<Platform, String>, plannedAt: Long?, notes: String): Int
+
+    /**
+     * Inserts a release whose history is already known (imported from CI): one event list per
+     * platform, oldest first; a platform without a list starts in Draft.
+     */
+    suspend fun importRelease(
+        appId: Int,
+        version: String,
+        builds: Map<Platform, String>,
+        notes: String,
+        createdAt: Long,
+        histories: Map<Platform, List<StageEvent>>,
+        checklistDone: Boolean,
+    ): Int
     suspend fun updateRelease(releaseId: Int, version: String, plannedAt: Long?, notes: String)
     suspend fun deleteRelease(releaseId: Int)
     suspend fun toggleChecklistItem(releaseId: Int, itemId: Int)

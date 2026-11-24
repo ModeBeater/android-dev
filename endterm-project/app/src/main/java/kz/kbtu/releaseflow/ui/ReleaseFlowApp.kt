@@ -42,6 +42,7 @@ import kz.kbtu.releaseflow.ui.screens.DashboardScreen
 import kz.kbtu.releaseflow.ui.screens.EditAppScreen
 import kz.kbtu.releaseflow.ui.screens.EditReleaseScreen
 import kz.kbtu.releaseflow.ui.screens.GitHubReleasesScreen
+import kz.kbtu.releaseflow.ui.screens.GitLabReleasesScreen
 import kz.kbtu.releaseflow.ui.screens.NewReleaseScreen
 import kz.kbtu.releaseflow.ui.screens.PipelineScreen
 import kz.kbtu.releaseflow.ui.screens.ReleaseScreen
@@ -106,6 +107,7 @@ fun ReleaseFlowApp(viewModel: ReleaseViewModel = viewModel(factory = AppViewMode
         Routes.NEW_RELEASE -> "New release"
         Routes.EDIT_RELEASE -> "Edit release"
         Routes.GITHUB -> "GitHub releases"
+        Routes.GITLAB -> "Shipped on GitLab"
         Routes.RELEASE -> releaseArg?.version ?: "Release"
         Routes.CHECKLIST -> "Checklist"
         Routes.BUILD_LOG -> "Build log"
@@ -120,6 +122,7 @@ fun ReleaseFlowApp(viewModel: ReleaseViewModel = viewModel(factory = AppViewMode
         Routes.NEW_RELEASE -> appArg?.name ?: "App"
         Routes.EDIT_RELEASE -> releaseArg?.let { "${it.appName} ${it.version}" } ?: "Release"
         Routes.GITHUB -> appArg?.githubRepo ?: appArg?.name ?: "App"
+        Routes.GITLAB -> appArg?.ciProject ?: appArg?.name ?: "App"
         Routes.RELEASE -> releaseArg?.appName ?: "Release"
         Routes.CHECKLIST -> releaseArg?.let { "${it.appName} ${it.version}" } ?: "Release"
         Routes.BUILD_LOG -> releaseArg?.let { "${it.appName} ${it.version}" } ?: "Release"
@@ -212,6 +215,7 @@ fun ReleaseFlowApp(viewModel: ReleaseViewModel = viewModel(factory = AppViewMode
                         onNewRelease = { navController.navigate(Routes.newRelease(appId)) },
                         onEdit = { navController.navigate(Routes.editApp(appId)) },
                         onOpenGithub = { navController.navigate(Routes.github(appId)) },
+                        onOpenGitLab = { navController.navigate(Routes.gitlab(appId)) },
                         onDeleted = {
                             // Back to the list when it is on the stack (Apps tab), otherwise just back.
                             if (!navController.popBackStack(Routes.APPS, inclusive = false)) navController.popBackStack()
@@ -238,6 +242,16 @@ fun ReleaseFlowApp(viewModel: ReleaseViewModel = viewModel(factory = AppViewMode
                     arguments = listOf(navArgument(Routes.APP_ID_ARG) { type = NavType.IntType }),
                 ) {
                     GitHubReleasesScreen(
+                        state = state,
+                        onOpenRelease = { id -> navController.navigate(Routes.release(id)) },
+                    )
+                }
+
+                composable(
+                    route = Routes.GITLAB,
+                    arguments = listOf(navArgument(Routes.APP_ID_ARG) { type = NavType.IntType }),
+                ) {
+                    GitLabReleasesScreen(
                         state = state,
                         onOpenRelease = { id -> navController.navigate(Routes.release(id)) },
                     )

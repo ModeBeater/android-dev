@@ -75,6 +75,8 @@ data class CiJob(
     val webUrl: String?,
     val durationSec: Int?,
     val allowFailure: Boolean,
+    val startedAt: Long? = null,
+    val finishedAt: Long? = null,
 ) {
     /** Which platform this job builds or deploys, by naming convention (`build:mobile:ios:dev`). */
     val platform: Platform?
@@ -101,4 +103,30 @@ data class CiBranch(
     /** The ProsperPay rules: build jobs exist on feature/fix/hotfix branches and on production. */
     val buildsRun: Boolean
         get() = name == "production" || name.startsWith("feature") || name.startsWith("fix") || name.startsWith("hotfix")
+}
+
+/** What one production pipeline did for one platform: the build job and, if it ran, the deploy job. */
+data class CiShipment(val pipeline: CiPipeline, val buildJob: CiJob?, val deployJob: CiJob?) {
+    val built: Boolean
+        get() = buildJob?.status == CiStatus.Success
+
+    val deployedAt: Long?
+        get() = deployJob?.takeIf { it.status == CiStatus.Success }?.let { it.finishedAt ?: pipeline.updatedAt }
+}
+
+/**
+ * A version as it appears on the production branch: read from `pubspec.yaml` at the commit of
+ * each pipeline. `pipelines` are all production pipelines of that version, newest first.
+ */
+data class CiShippedVersion(
+    val version: String,
+    val pubspecBuild: String?,
+    val pipelines: List<CiPipeline>,
+    val platforms: Map<Platform, CiShipment>,
+) {
+    val firstPipeline: CiPipeline
+        get() = pipelines.last()
+
+    val deployedAnywhere: Boolean
+        get() = platforms.values.any { it.deployedAt != null }
 }

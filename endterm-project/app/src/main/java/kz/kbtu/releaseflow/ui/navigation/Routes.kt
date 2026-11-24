@@ -33,6 +33,9 @@ object Routes {
     const val GITHUB = "app/{$APP_ID_ARG}/github"
     fun github(appId: Int) = "app/$appId/github"
 
+    const val GITLAB = "app/{$APP_ID_ARG}/gitlab"
+    fun gitlab(appId: Int) = "app/$appId/gitlab"
+
     const val RELEASE_ID_ARG = "releaseId"
     const val RELEASE = "release/{$RELEASE_ID_ARG}"
     fun release(releaseId: Int) = "release/$releaseId"

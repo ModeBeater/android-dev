@@ -1,5 +1,8 @@
 package kz.kbtu.releaseflow.data.repository
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kz.kbtu.releaseflow.data.remote.CreatePipelineRequest
 import kz.kbtu.releaseflow.data.remote.GitLabApi
 import kz.kbtu.releaseflow.data.remote.GitLabJobDto
@@ -10,10 +13,15 @@ import kz.kbtu.releaseflow.domain.model.CiBranch
 import kz.kbtu.releaseflow.domain.model.CiJob
 import kz.kbtu.releaseflow.domain.model.CiPipeline
 import kz.kbtu.releaseflow.domain.model.CiProject
+import kz.kbtu.releaseflow.domain.model.CiShipment
+import kz.kbtu.releaseflow.domain.model.CiShippedVersion
 import kz.kbtu.releaseflow.domain.model.CiStatus
+import kz.kbtu.releaseflow.domain.model.Platform
 import retrofit2.HttpException
 import java.io.IOException
 import java.time.OffsetDateTime
+import java.util.Optional
+import java.util.concurrent.ConcurrentHashMap
 
 /** Thrown by [CiRepository] with a message the UI can show as is. */
 class CiException(message: String, cause: Throwable? = null) : Exception(message, cause)
@@ -46,6 +54,16 @@ interface CiRepository {
 
     /** Runs a manual job; needs a token with the `api` scope. */
     suspend fun playJob(project: String, jobId: Long): CiJob
+
+    /**
+     * The versions that went through the production branch, newest first: pipelines of `ref`
+     * grouped by the `version:` of `pubspec.yaml` at their commit, with the build and deploy
+     * jobs found for each platform.
+     */
+    suspend fun shippedVersions(project: String, ref: String = "production"): List<CiShippedVersion>
+
+    /** The build number fastlane resolved in a build job ("Resolved version → 1.3.0+61"), from its log. */
+    suspend fun resolvedBuildNumber(project: String, jobId: Long): String?
 }
 
 /**
@@ -124,6 +142,61 @@ class GitLabCiRepository(private val settings: SettingsRepository) : CiRepositor
 
     override suspend fun playJob(project: String, jobId: Long): CiJob = call { api().play(project, jobId).toDomain() }
 
+    /** `pubspec.yaml` version per commit sha; a commit's file never changes, so this never expires. */
+    private val pubspecCache = ConcurrentHashMap<String, Optional<Pair<String, String?>>>()
+
+    override suspend fun shippedVersions(project: String, ref: String): List<CiShippedVersion> = call {
+        val api = api()
+        val pipelines = api.pipelines(project, ref, perPage = 30).map { it.toDomain() }.filter { it.status.isFinished }
+        // 1. The version of every pipeline's commit (parallel; cached by sha).
+        val versioned = coroutineScope {
+            pipelines.map { pipeline -> async { pipeline to pubspecVersion(api, project, pipeline.sha) } }.awaitAll()
+        }.mapNotNull { (pipeline, version) -> version?.let { Triple(pipeline, it.first, it.second) } }
+        // 2. Group by version; the jobs of the (up to) four newest pipelines of each version decide what shipped.
+        coroutineScope {
+            versioned.groupBy { it.second }.map { (version, entries) ->
+                async {
+                    val ordered = entries.map { it.first }.sortedByDescending { it.createdAt ?: 0L }
+                    val jobsByPipeline = ordered.take(4).map { pipeline ->
+                        async { pipeline to api.jobs(project, pipeline.id).map { it.toDomain() } }
+                    }.awaitAll()
+                    val platforms = Platform.entries.mapNotNull { platform ->
+                        var best: CiShipment? = null
+                        for ((pipeline, jobs) in jobsByPipeline.asReversed()) {        // oldest first: the first deploy wins
+                            val mine = jobs.filter { it.platform == platform }
+                            val builds = mine.filter { it.isBuild }
+                            val build = builds.firstOrNull { it.status == CiStatus.Success } ?: builds.firstOrNull()
+                            val deploy = mine.filter { it.isDeploy }.firstOrNull { it.status == CiStatus.Success }
+                            if (build == null && deploy == null) continue
+                            val candidate = CiShipment(pipeline, build, deploy)
+                            if (best == null || (best.deployedAt == null && candidate.deployedAt != null)) best = candidate
+                            if (best.deployedAt != null) break
+                        }
+                        best?.let { platform to it }
+                    }.toMap()
+                    CiShippedVersion(version, entries.first().third, ordered, platforms)
+                }
+            }.awaitAll()
+        }.sortedByDescending { it.firstPipeline.createdAt ?: 0L }
+    }
+
+    private suspend fun pubspecVersion(api: GitLabApi, project: String, sha: String): Pair<String, String?>? {
+        pubspecCache[sha]?.let { return it.orElse(null) }
+        val parsed = try {
+            val text = api.fileRaw(project, "pubspec.yaml", sha).use { it.string() }
+            pubspecVersionRegex.find(text)?.let { it.groupValues[1] to it.groupValues[2].takeIf { b -> b.isNotBlank() } }
+        } catch (e: HttpException) {
+            if (e.code() == 404) null else throw e          // no pubspec at that commit: not a Flutter version
+        }
+        pubspecCache[sha] = Optional.ofNullable(parsed)
+        return parsed
+    }
+
+    override suspend fun resolvedBuildNumber(project: String, jobId: Long): String? = call {
+        val log = api().trace(project, jobId).use { it.string() }
+        resolvedVersionRegex.find(log)?.groupValues?.get(2) ?: resolvedNumberRegex.find(log)?.groupValues?.get(1)
+    }
+
     /** Turns transport and HTTP errors into one readable [CiException]. */
     private inline fun <T> call(block: () -> T): T = try {
         block()
@@ -140,6 +213,10 @@ class GitLabCiRepository(private val settings: SettingsRepository) : CiRepositor
         throw CiException("GitLab is unreachable: ${e.message ?: "network error"}", e)
     }
 }
+
+private val pubspecVersionRegex = Regex("""^version:\s*([0-9]+(?:\.[0-9]+)*)(?:\+([0-9A-Za-z.]+))?""", RegexOption.MULTILINE)
+private val resolvedVersionRegex = Regex("""Resolved version \S* ?([0-9][0-9.]*)\+([0-9]+)""")
+private val resolvedNumberRegex = Regex("""RESOLVED_BUILD_NUMBER=([0-9]+)""")
 
 // ---- DTO → domain ---------------------------------------------------------------------
 
@@ -163,6 +240,8 @@ private fun GitLabJobDto.toDomain() = CiJob(
     webUrl = webUrl,
     durationSec = duration?.toInt(),
     allowFailure = allowFailure,
+    startedAt = startedAt.toEpochMillis(),
+    finishedAt = finishedAt.toEpochMillis(),
 )
 
 /** ISO-8601 with offset ("2026-09-13T10:15:30.000+05:00"); null when absent or malformed. */

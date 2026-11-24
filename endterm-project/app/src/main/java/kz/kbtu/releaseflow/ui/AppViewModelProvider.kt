@@ -12,6 +12,7 @@ import kz.kbtu.releaseflow.ui.screens.BuildLogViewModel
 import kz.kbtu.releaseflow.ui.screens.EditAppViewModel
 import kz.kbtu.releaseflow.ui.screens.EditReleaseViewModel
 import kz.kbtu.releaseflow.ui.screens.GitHubReleasesViewModel
+import kz.kbtu.releaseflow.ui.screens.GitLabReleasesViewModel
 import kz.kbtu.releaseflow.ui.screens.PipelineViewModel
 import kz.kbtu.releaseflow.ui.screens.SettingsViewModel
 
@@ -47,6 +48,9 @@ object AppViewModelProvider {
         }
         initializer {
             BuildLogViewModel(this.createSavedStateHandle(), container().releaseRepository, container().buildLogSocket)
+        }
+        initializer {
+            GitLabReleasesViewModel(this.createSavedStateHandle(), container().releaseRepository, container().ciRepository)
         }
         initializer {
             PipelineViewModel(this.createSavedStateHandle(), container().releaseRepository, container().ciRepository)

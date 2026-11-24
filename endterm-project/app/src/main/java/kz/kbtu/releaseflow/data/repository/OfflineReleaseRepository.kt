@@ -120,6 +120,28 @@ class OfflineReleaseRepository(
         return dao.insertReleaseGraph(release)
     }
 
+    override suspend fun importRelease(
+        appId: Int,
+        version: String,
+        builds: Map<Platform, String>,
+        notes: String,
+        createdAt: Long,
+        histories: Map<Platform, List<StageEvent>>,
+        checklistDone: Boolean,
+    ): Int {
+        requireNotNull(dao.app(appId)) { "Unknown app" }
+        require(!dao.versionExists(appId, version)) { "Version $version is already tracked" }
+        val base = service.newRelease(appId, version, builds, plannedAt = null, notes = notes, createdAt = createdAt)
+        val release = base.copy(
+            tracks = base.tracks.map { track ->
+                val history = histories[track.platform].orEmpty().sortedBy { it.at }
+                if (history.isEmpty()) track else track.copy(history = history)
+            },
+            checklist = if (checklistDone) base.checklist.map { it.copy(done = true) } else base.checklist,
+        )
+        return dao.insertReleaseGraph(release)
+    }
+
     override suspend fun updateRelease(releaseId: Int, version: String, plannedAt: Long?, notes: String) {
         val current = requireNotNull(dao.release(releaseId)) { "Unknown release" }
         require(version.trim().matches(Regex("""\d+\.\d+(\.\d+)?"""))) { "Version must look like 1.2 or 1.2.3" }

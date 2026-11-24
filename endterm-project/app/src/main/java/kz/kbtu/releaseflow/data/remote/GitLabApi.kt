@@ -46,7 +46,16 @@ interface GitLabApi {
         @Path("project") project: String,
         @Query("ref") ref: String? = null,
         @Query("per_page") perPage: Int = 20,
+        @Query("status") status: String? = null,
     ): List<GitLabPipelineDto>
+
+    /** A file of the repository at a ref (branch, tag or sha), as plain text — `pubspec.yaml` of a given commit. */
+    @GET("projects/{project}/repository/files/{path}/raw")
+    suspend fun fileRaw(
+        @Path("project") project: String,
+        @Path("path") path: String,
+        @Query("ref") ref: String,
+    ): ResponseBody
 
     @GET("projects/{project}/pipelines/{id}")
     suspend fun pipeline(@Path("project") project: String, @Path("id") id: Long): GitLabPipelineDto
@@ -144,4 +153,6 @@ data class GitLabJobDto(
     val duration: Double? = null,
     @SerialName("allow_failure") val allowFailure: Boolean = false,
     @SerialName("failure_reason") val failureReason: String? = null,
+    @SerialName("started_at") val startedAt: String? = null,
+    @SerialName("finished_at") val finishedAt: String? = null,
 )

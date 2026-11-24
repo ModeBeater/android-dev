@@ -28,6 +28,7 @@ screens and the design system on in-memory data. Part 2 turns it into a complete
 | **New app with lookup** (new) | Type a bundle id, tap **Look up**: the iTunes API fills the name and shows the listing before the app is saved. Unknown ids are a state, not an error ("Not on the App Store"). |
 | **GitHub releases** (new) | Link a public repository to an app and browse its releases (tag, name, date, author, pre-release/draft, assets and downloads, notes) with pull-to-refresh. **Track 7.60.0** imports a release as a tracked release; already-tracked versions link to their release. |
 | **Real CI: GitLab pipelines** (new) | An app can be linked to a GitLab project (`group/name` or id). **Start build** lists the project's recently changed branches (newest commit first, branches without build jobs dimmed) and starts a real pipeline on the chosen one (pipeline trigger token) or attaches the track to the branch's latest pipeline; **Check CI status** reads the pipeline and its jobs and maps them onto the workflow (*Building → Testing* when `deploy:mobile:<platform>:*` succeeded, *Build failed* when a job went red, with the reason). The **Pipeline** screen shows status, jobs (manual ones can be run) and the live job log, polled every 4 s while something runs; the background worker applies pipeline results and notifies. Apps without a project keep the deterministic simulation. |
+| **Shipped on GitLab** (new) | For an app with a GitLab project, the versions that actually went through the `production` branch: the app reads the branch's pipelines, `pubspec.yaml` at each pipeline's commit (`GET /repository/files/pubspec.yaml/raw?ref=<sha>`) and the build/deploy jobs per platform. **Track 1.3.0** imports a version with its *real* history — Draft/Building at the pipeline's timestamps, Testing when the deploy job finished, the build number parsed from the build job's log, and Live on iOS when the App Store is on that version (release date from iTunes). No invented history for the real app. |
 | **Live build log** (new) | While a simulated track is *Building*, a WebSocket connection streams the pipeline's log lines; a line can be pushed through the socket by hand. |
 | **Settings** (new) | Background sync on/off and interval, App Store storefront (KZ/US/RU), notifications (asks for the Android 13 permission), **Sync now** with the live WorkManager status and the last sync summary, the **GitLab CI** connection (host, tokens as password fields, default branch, *Test connection*), reset of the demo data. |
 | **Dashboard, statistics** (Part 1 + ) | The attention list now also shows store versions that are newer than anything tracked. |
@@ -42,6 +43,7 @@ Apps ──┬─ apps/new ──► app/{id}      └── release/{id}/log/{p
        └─ app/{id} ──┬── app/{id}/edit
                      ├── app/{id}/new ──► release/{id}
                      ├── app/{id}/github                              (REST: GitHub)
+                     ├── app/{id}/gitlab                              (REST: GitLab, shipped versions)
                      └── release/{id}
 Stats
 Settings
@@ -92,7 +94,8 @@ preferences. *Build log:* the pipeline steps streamed back over an OkHttp WebSoc
 The first launch seeds the database: three fictional apps with six releases in different states, one
 real open-source app (**Signal**, `org.whispersystems.signal`, `signalapp/Signal-Android`) so that the App
 Store lookup and the GitHub list show live data, and **Prosper Business** — a real app whose builds run on
-the team's GitLab (`prosper-business/mobile-application`); see *Connecting a real pipeline* below.
+the team's GitLab (`prosper-business/mobile-application`); its shipped versions are imported from the
+pipeline history rather than seeded (see *Connecting a real pipeline* below).
 
 Suggested walk-through: **Apps → Signal → Refresh** (REST call, listing appears and is cached) →
 **GitHub releases** (list from the API, pull to refresh, *Track* the newest tag) → the new release
@@ -100,7 +103,9 @@ opens from the app → **Start build → Live build log** (WebSocket) → **Sett
 runs, status changes `ENQUEUED → RUNNING → SUCCEEDED`, a notification arrives) → kill the app and reopen:
 everything is still there (Room). Then **Apps → New app**, type `ph.telegra.Telegraph`, **Look up**.
 
-With a GitLab connection configured: **Apps → Prosper Business → 1.3.1 → Start build** (iOS) → pick
+With a GitLab connection configured: **Apps → Prosper Business → GitLab CI · shipped versions** → the
+versions found on `production` with their deploy dates → **Track 1.3.0** (history comes from the real
+pipeline and the App Store release date). Then **1.3.1 → Start build** (iOS) → pick
 one of the recent branches (or type any ref), **Run pipeline** → the track is *Building #id* → **Pipeline #id · jobs and log** (status, jobs,
 log polled live; **Run** on the manual build job) → **Update release stage** / **Check CI status** → the
 track moves to *Testing (TestFlight)* or *Build failed* with the job that went red.
@@ -200,8 +205,8 @@ fallback), `ui/screens/PipelineScreen.kt` + `PipelineViewModel.kt`, the GitLab c
 | CRUD | **C** `insertApp`, `insertReleaseGraph`, `insertChecklistItem`; **R** `observe*` Flows, `app(id)`, `release(id)`; **U** `updateApp` (Edit app), `updateRelease` (Edit release), `toggleChecklistItem`, `updateGithubRepo`, `upsertListing`; **D** `deleteApp`, `deleteRelease`, `deleteAllApps` (Reset demo data) — all reachable from the UI |
 | Room `Flow` → ViewModel → Compose | `OfflineReleaseRepository.data` = `combine(observeApps, observeReleases, observeListings)` → `ReleaseViewModel.uiState` → `collectAsStateWithLifecycle()` |
 | Repository pattern, MVVM | `data/repository/*` interfaces + implementations; ViewModels never see Room or Retrofit types |
-| Retrofit + data classes + coroutines | `data/remote/ItunesApi.kt`, `GitHubApi.kt`, `GitLabApi.kt` (`suspend` endpoints, `@Serializable` DTOs, `@Path`/`@Query`/`@FormUrlEncoded`/`@Body`, `ResponseBody` for the plain-text job log), `Network.kt` |
-| Loading / success / error states in LazyColumn | `GitHubReleasesScreen` (`GitHubListState`), `AddAppScreen` (`LookupState`), `AppDetailsScreen` (`StoreRefreshState`), `PipelineScreen` (`loading` / `error` / jobs / trace) |
+| Retrofit + data classes + coroutines | `data/remote/ItunesApi.kt`, `GitHubApi.kt`, `GitLabApi.kt` (`suspend` endpoints, `@Serializable` DTOs, `@Path`/`@Query`/`@FormUrlEncoded`/`@Body`, `ResponseBody` for the plain-text job log and raw files), `Network.kt`; parallel requests with `coroutineScope { async }` in `GitLabCiRepository.shippedVersions` |
+| Loading / success / error states in LazyColumn | `GitHubReleasesScreen` (`GitHubListState`), `GitLabReleasesScreen` (`GitLabListState`), `AddAppScreen` (`LookupState`), `AppDetailsScreen` (`StoreRefreshState`), `PipelineScreen` (`loading` / `error` / jobs / trace) |
 | API behind Repository and ViewModel, not called from the UI | `NetworkStoreRepository` → `AddAppViewModel`, `AppDetailsViewModel`, `GitHubReleasesViewModel`, `StoreSyncWorker`; `GitLabCiRepository` → `CiStoreGateway`, `PipelineViewModel`, `SettingsViewModel` |
 | Authentication, secrets outside git | `PRIVATE-TOKEN` interceptor in `Network.gitLabApi`; tokens from `local.properties` → `BuildConfig` or typed in Settings (DataStore), password fields in the UI |
 | Polling vs push | `PipelineViewModel` polls the REST API (4 s while running, 20 s when finished); `BuildLogSocket` is the push model over a WebSocket |

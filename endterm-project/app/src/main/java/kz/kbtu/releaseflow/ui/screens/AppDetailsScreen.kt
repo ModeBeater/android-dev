@@ -67,6 +67,7 @@ fun AppDetailsScreen(
     onNewRelease: () -> Unit,
     onEdit: () -> Unit,
     onOpenGithub: () -> Unit,
+    onOpenGitLab: () -> Unit,
     onDeleted: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: AppDetailsViewModel = viewModel(factory = AppViewModelProvider.Factory),
@@ -176,15 +177,25 @@ fun AppDetailsScreen(
                         )
                     }
                     Hairline()
-                    KeyValueRow(
-                        label = "GitLab CI",
-                        caption = app.ciProject ?: "Not linked — builds are simulated",
-                        value = if (app.ciProject != null) "Edit" else "Link",
-                        valueColor = colors.accent,
-                        icon = Icons.Default.Build,
-                        iconTint = colors.textSecondary,
-                        onClick = onEdit,
-                    )
+                    if (app.ciProject != null) {
+                        KeyValueRow(
+                            label = "GitLab CI · shipped versions",
+                            caption = app.ciProject,
+                            icon = Icons.Default.Build,
+                            iconTint = colors.textSecondary,
+                            onClick = onOpenGitLab,
+                        )
+                    } else {
+                        KeyValueRow(
+                            label = "GitLab CI",
+                            caption = "Not linked — builds are simulated",
+                            value = "Link",
+                            valueColor = colors.accent,
+                            icon = Icons.Default.Build,
+                            iconTint = colors.textSecondary,
+                            onClick = onEdit,
+                        )
+                    }
                 }
             }
 

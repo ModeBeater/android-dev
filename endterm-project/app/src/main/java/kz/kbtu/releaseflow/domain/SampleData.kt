@@ -184,53 +184,9 @@ object SampleData {
                 },
         )
 
-        // Prosper Business — the real app: 1.2.9 and 1.3.0 are in the stores (pubspec is 1.3.1+60 now);
-        // 1.3.1 is the draft whose builds go to the real pipeline ("Start build" → GitLab).
-        add(
-            "Prosper Business",
-            service.newRelease(0, "1.2.9", mapOf(Platform.IOS to "58", Platform.ANDROID to "58"), null, "Payment links, QR fixes", createdAt = now - 40 * DAY)
-                .allDone()
-                .withHistory(Platform.IOS) {
-                    advanced(ReleaseStage.Building("pipeline-5011"), now - 40 * DAY + 1 * HOUR)
-                        .advanced(ReleaseStage.Testing("TestFlight"), now - 40 * DAY + 4 * HOUR, "deploy:mobile:ios:prod succeeded")
-                        .advanced(ReleaseStage.Submitted, now - 39 * DAY)
-                        .advanced(ReleaseStage.InReview, now - 38 * DAY - 6 * HOUR)
-                        .advanced(ReleaseStage.Approved, now - 38 * DAY)
-                        .advanced(ReleaseStage.Live, now - 37 * DAY)
-                }
-                .withHistory(Platform.ANDROID) {
-                    advanced(ReleaseStage.Building("pipeline-5012"), now - 40 * DAY + 1 * HOUR)
-                        .advanced(ReleaseStage.Testing("Internal testing"), now - 40 * DAY + 3 * HOUR, "deploy:mobile:android:prod succeeded")
-                        .advanced(ReleaseStage.Submitted, now - 39 * DAY)
-                        .advanced(ReleaseStage.InReview, now - 39 * DAY + 4 * HOUR)
-                        .advanced(ReleaseStage.Approved, now - 38 * DAY)
-                        .advanced(ReleaseStage.RollingOut(20), now - 38 * DAY + 2 * HOUR)
-                        .advanced(ReleaseStage.Live, now - 36 * DAY)
-                },
-        )
-        add(
-            "Prosper Business",
-            service.newRelease(0, "1.3.0", mapOf(Platform.IOS to "59", Platform.ANDROID to "59"), null, "Onboarding error details, diagnostics client", createdAt = now - 16 * DAY)
-                .allDone()
-                .withHistory(Platform.IOS) {
-                    advanced(ReleaseStage.Building("pipeline-5021"), now - 16 * DAY + 1 * HOUR)
-                        .advanced(ReleaseStage.Testing("TestFlight"), now - 16 * DAY + 4 * HOUR, "deploy:mobile:ios:prod succeeded")
-                        .advanced(ReleaseStage.Submitted, now - 15 * DAY)
-                        .advanced(ReleaseStage.InReview, now - 14 * DAY - 8 * HOUR)
-                        .advanced(ReleaseStage.Approved, now - 14 * DAY)
-                        .advanced(ReleaseStage.Live, now - 13 * DAY)
-                }
-                .withHistory(Platform.ANDROID) {
-                    advanced(ReleaseStage.Building("pipeline-5022"), now - 16 * DAY + 1 * HOUR)
-                        .advanced(ReleaseStage.Testing("Internal testing"), now - 16 * DAY + 3 * HOUR, "deploy:mobile:android:prod succeeded")
-                        .advanced(ReleaseStage.Submitted, now - 15 * DAY)
-                        .advanced(ReleaseStage.InReview, now - 15 * DAY + 5 * HOUR)
-                        .advanced(ReleaseStage.Approved, now - 14 * DAY)
-                        .advanced(ReleaseStage.RollingOut(10), now - 14 * DAY + 2 * HOUR)
-                        .advanced(ReleaseStage.RollingOut(50), now - 13 * DAY)
-                        .advanced(ReleaseStage.Live, now - 12 * DAY)
-                },
-        )
+        // Prosper Business — the real app. Its shipped versions are not invented here: the
+        // "Shipped on GitLab" screen imports them with their real pipeline history. The seed only
+        // holds the draft of the next version (pubspec.yaml says 1.3.1+60), the one to build.
         add(
             "Prosper Business",
             service.newRelease(0, "1.3.1", mapOf(Platform.IOS to "60", Platform.ANDROID to "60"), now + 7 * DAY, "iPhone Duo two-pane layout (pb-1222) — build it on the real pipeline", createdAt = now - 1 * DAY)
