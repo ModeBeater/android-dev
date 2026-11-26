@@ -1,9 +1,10 @@
-# ReleaseFlow — Endterm Project (Part 2) · HW4
+# ReleaseFlow — Endterm Project (Part 2)
 
 Mobile Programming (KBTU, Fall 2026) · Android application with Kotlin, Jetpack Compose, Room, Retrofit,
-WorkManager and DataStore. Continues the midterm project in [`../midterm-project`](../midterm-project)
-and the Room edition submitted as Homework 3 in [`../hw3-mvvm-room`](../hw3-mvvm-room); the same codebase
-is submitted for **Homework 4** (networking and background processing).
+WorkManager and DataStore. Continues the midterm project in [`../midterm-project`](../midterm-project),
+the Room edition submitted as Homework 3 in [`../hw3-mvvm-room`](../hw3-mvvm-room) and the networking /
+background edition submitted as Homework 4 in [`../hw4-retrofit-workmanager`](../hw4-retrofit-workmanager);
+the endterm adds the real GitLab CI integration on top of HW4.
 
 **ReleaseFlow** is a release tracker for mobile teams: where each app version is on each platform (CI →
 TestFlight / Internal testing → store review → staged rollout → live), what the reviewer rejected and why,
@@ -197,7 +198,7 @@ fallback), `ui/screens/PipelineScreen.kt` + `PipelineViewModel.kt`, the GitLab c
   Navigation after a "create" is a one-shot `NavigationEvent` in the state, emitted once Room has
   delivered the new row.
 
-## Homework 4 and endterm — where the requirements are demonstrated
+## Endterm — where the requirements are demonstrated
 
 | Requirement | Where |
 | --- | --- |
