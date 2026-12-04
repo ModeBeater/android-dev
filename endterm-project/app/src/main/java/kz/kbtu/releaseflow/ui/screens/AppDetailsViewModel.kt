@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kz.kbtu.releaseflow.data.auth.AuthRepository
 import kz.kbtu.releaseflow.data.repository.CiException
 import kz.kbtu.releaseflow.data.repository.CiRepository
 import kz.kbtu.releaseflow.data.repository.ReleaseRepository
@@ -56,6 +57,7 @@ class AppDetailsViewModel(
     private val settingsRepository: SettingsRepository,
     private val ciRepository: CiRepository,
     private val importer: ShippedVersionImporter,
+    private val auth: AuthRepository,
 ) : ViewModel() {
 
     val appId: Int = checkNotNull(savedStateHandle[Routes.APP_ID_ARG])
@@ -75,7 +77,8 @@ class AppDetailsViewModel(
         if (_uiState.value.ciSync == CiSyncState.Running) return
         viewModelScope.launch {
             val app = releaseRepository.app(appId) ?: return@launch
-            if (!app.hasCi || !ciRepository.isConfigured()) return@launch
+            // The GitLab tokens belong to the signed-in user; guests only read what is already here.
+            if (!app.hasCi || !ciRepository.isConfigured() || auth.currentUser() == null) return@launch
             _uiState.update { it.copy(ciSync = CiSyncState.Running) }
             val result = try {
                 val outcome = importer.importAll(app)
@@ -113,6 +116,7 @@ class AppDetailsViewModel(
 
     fun linkGithub(repo: String) = viewModelScope.launch {
         try {
+            if (auth.currentUser() == null) throw IllegalArgumentException("Sign in to link a repository")
             releaseRepository.updateGithubRepo(appId, repo)
         } catch (e: IllegalArgumentException) {
             _uiState.update { it.copy(message = UiMessage(System.nanoTime(), e.message ?: "Invalid repository")) }
@@ -120,6 +124,10 @@ class AppDetailsViewModel(
     }
 
     fun deleteApp() = viewModelScope.launch {
+        if (auth.currentUser() == null) {
+            _uiState.update { it.copy(message = UiMessage(System.nanoTime(), "Sign in to delete apps")) }
+            return@launch
+        }
         releaseRepository.deleteApp(appId)
         _uiState.update { it.copy(deleted = true) }
     }

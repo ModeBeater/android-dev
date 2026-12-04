@@ -83,6 +83,7 @@ fun ReleaseScreen(
     onOpenLog: (Platform) -> Unit,
     onOpenPipeline: (Platform) -> Unit,
     onEdit: () -> Unit,
+    onSignIn: () -> Unit,
     onDelete: () -> Unit,
     onOpenApp: () -> Unit,
     modifier: Modifier = Modifier,
@@ -111,8 +112,20 @@ fun ReleaseScreen(
                         Text(text = release.appName, style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
                         Text(text = "Version ${release.version}", style = MaterialTheme.typography.titleLarge, color = colors.textPrimary)
                     }
-                    LinkButton(text = "Edit", onClick = onEdit)
+                    if (state.isSignedIn) LinkButton(text = "Edit", onClick = onEdit)
                     LinkButton(text = "App", onClick = onOpenApp, trailingIcon = Icons.Default.KeyboardArrowRight)
+                }
+                if (!state.isSignedIn) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "Guest view: the workflow, checklist and CI actions need an account.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        LinkButton(text = "Sign in", onClick = onSignIn)
+                    }
                 }
                 if (release.notes.isNotBlank()) {
                     Spacer(modifier = Modifier.height(6.dp))
@@ -144,6 +157,7 @@ fun ReleaseScreen(
             TrackCard(
                 track = track,
                 isProcessing = state.isProcessing(track),
+                canAct = state.isSignedIn,
                 now = state.now,
                 onAction = { action ->
                     when {
@@ -172,16 +186,18 @@ fun ReleaseScreen(
             }
         }
 
-        item {
-            SectionHeader(title = "Danger zone")
-            FlatCard {
-                Text(
-                    text = "Deleting the release removes its tracks, stage history and checklist from the database.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textTertiary,
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                DangerButton(text = "Delete release", onClick = { showDeleteDialog = true }, modifier = Modifier.fillMaxWidth())
+        if (state.isSignedIn) {
+            item {
+                SectionHeader(title = "Danger zone")
+                FlatCard {
+                    Text(
+                        text = "Deleting the release removes its tracks, stage history and checklist from the database.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textTertiary,
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    DangerButton(text = "Delete release", onClick = { showDeleteDialog = true }, modifier = Modifier.fillMaxWidth())
+                }
             }
         }
     }
@@ -237,6 +253,7 @@ fun ReleaseScreen(
 private fun TrackCard(
     track: TrackUi,
     isProcessing: Boolean,
+    canAct: Boolean,
     now: Long,
     onAction: (TrackAction) -> Unit,
     onOpenLog: () -> Unit,
@@ -326,6 +343,12 @@ private fun TrackCard(
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.success,
             )
+        } else if (!canAct) {
+            Text(
+                text = "Next: ${track.actions.joinToString { it.label.lowercase() }} — sign in to act.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.textSecondary,
+            )
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 track.actions.forEachIndexed { index, action ->
@@ -401,6 +424,9 @@ private fun HistoryRow(platform: Platform, event: StageEvent) {
             }
         }
         Spacer(modifier = Modifier.width(8.dp))
-        Text(text = event.at.dateTimeText(), style = MonoText.small, color = colors.textTertiary)
+        Column(horizontalAlignment = Alignment.End) {
+            Text(text = event.at.dateTimeText(), style = MonoText.small, color = colors.textTertiary)
+            event.actor?.let { Text(text = "by $it", style = MonoText.small, color = colors.textTertiary) }
+        }
     }
 }

@@ -12,3 +12,6 @@ captures/
 
 # OS
 .DS_Store
+
+# Firebase project config — each developer adds their own (README → Installation, step 2)
+app/google-services.json

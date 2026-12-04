@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kz.kbtu.releaseflow.data.auth.AuthRepository
 import kz.kbtu.releaseflow.data.repository.CiException
 import kz.kbtu.releaseflow.data.repository.CiRepository
 import kz.kbtu.releaseflow.data.repository.ReleaseData
@@ -36,6 +37,7 @@ class ReleaseViewModel(
     private val repository: ReleaseRepository,
     private val settings: SettingsRepository,
     private val ci: CiRepository,
+    private val auth: AuthRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ReleaseUiState())
@@ -48,6 +50,23 @@ class ReleaseViewModel(
         viewModelScope.launch {
             settings.settings.collect { current -> _uiState.update { it.copy(gitLab = current.gitLab) } }
         }
+        viewModelScope.launch {
+            auth.state.collect { current -> _uiState.update { it.copy(auth = current) } }
+        }
+    }
+
+    // -------------------------------------------------------------------
+    // Roles
+    // -------------------------------------------------------------------
+
+    /**
+     * Every write goes through here: a guest gets a message instead of a change. The screens
+     * hide the controls too, but the rule lives in one place and holds for every caller.
+     */
+    private fun requireSignedIn(what: String): String? {
+        val user = _uiState.value.auth.profile
+        if (user == null) showMessage("Sign in to $what")
+        return user?.label
     }
 
     // -------------------------------------------------------------------
@@ -56,6 +75,7 @@ class ReleaseViewModel(
 
     /** Creates the release, waits until it is visible in the state, then navigates to it (replacing the form). */
     fun createRelease(appId: Int, version: String, builds: Map<Platform, String>, plannedAt: Long?, notes: String) = command {
+        requireSignedIn("create releases") ?: return@command
         val id = repository.createRelease(appId, version.trim(), builds, plannedAt, notes.trim())
         awaitInState { data -> data.releases.any { it.id == id } }
         navigateTo(Routes.release(id), popUpTo = Routes.NEW_RELEASE)
@@ -63,13 +83,18 @@ class ReleaseViewModel(
 
     /** Deletes the release with its tracks, history and checklist (the screen has already navigated away). */
     fun deleteRelease(releaseId: Int) = command {
+        requireSignedIn("delete releases") ?: return@command
         repository.deleteRelease(releaseId)
         showMessage("Release deleted")
     }
 
-    fun toggleChecklistItem(releaseId: Int, itemId: Int) = command { repository.toggleChecklistItem(releaseId, itemId) }
+    fun toggleChecklistItem(releaseId: Int, itemId: Int) = command {
+        requireSignedIn("edit the checklist") ?: return@command
+        repository.toggleChecklistItem(releaseId, itemId)
+    }
 
     fun addChecklistItem(releaseId: Int, title: String, platform: Platform?) = command {
+        requireSignedIn("edit the checklist") ?: return@command
         repository.addChecklistItem(releaseId, title, platform)
         showMessage("Checklist item added")
     }
@@ -83,13 +108,14 @@ class ReleaseViewModel(
      * the screen shows a spinner while the (simulated) request is in flight.
      */
     fun runAction(releaseId: Int, platform: Platform, action: TrackAction, percent: Int? = null) {
+        val actor = requireSignedIn("move releases through the workflow") ?: return
         when {
             action == TrackAction.StartBuild -> startBuild(releaseId, platform, ref = null, trigger = false)
             action.isExternal -> external(releaseId, platform) {
-                describe(platform, repository.applyExternalAction(releaseId, platform, action))
+                describe(platform, repository.applyExternalAction(releaseId, platform, action, actor))
             }
             else -> command {
-                val stage = repository.applyAction(releaseId, platform, action, percent)
+                val stage = repository.applyAction(releaseId, platform, action, percent, actor)
                 showMessage("${platform.label}: ${action.label.lowercase()} — ${stage.label}")
             }
         }
@@ -100,11 +126,17 @@ class ReleaseViewModel(
      * pipeline on `ref` (`trigger = true`) or attaches the track to the latest pipeline of
      * that branch; for other apps the simulation answers and both arguments are ignored.
      */
-    fun startBuild(releaseId: Int, platform: Platform, ref: String?, trigger: Boolean) = external(releaseId, platform) {
-        val transition = repository.startBuild(releaseId, platform, ref, trigger)
+    fun startBuild(releaseId: Int, platform: Platform, ref: String?, trigger: Boolean) {
+        val actor = requireSignedIn("start builds") ?: return
+        external(releaseId, platform) {
+            val transition = repository.startBuild(releaseId, platform, ref, trigger, actor)
+            describeBuild(platform, transition)
+        }
+    }
+
+    private fun describeBuild(platform: Platform, transition: Transition): String =
         "${platform.label}: ${transition.stage.label} ${(transition.stage as? ReleaseStage.Building)?.pipeline.orEmpty()}" +
             (transition.note?.let { " — $it" } ?: "")
-    }
 
     /**
      * Loads the project's branches for the "Start build" dialog (newest commit first). Cached

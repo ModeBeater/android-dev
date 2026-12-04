@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kz.kbtu.releaseflow.data.auth.AuthRepository
 import kz.kbtu.releaseflow.data.repository.CiException
 import kz.kbtu.releaseflow.data.repository.CiRepository
 import kz.kbtu.releaseflow.data.repository.ReleaseRepository
@@ -44,6 +45,7 @@ class GitLabReleasesViewModel(
     private val releaseRepository: ReleaseRepository,
     private val ci: CiRepository,
     private val importer: ShippedVersionImporter,
+    private val auth: AuthRepository,
 ) : ViewModel() {
 
     val appId: Int = checkNotNull(savedStateHandle[Routes.APP_ID_ARG])
@@ -92,6 +94,10 @@ class GitLabReleasesViewModel(
     fun track(shipped: CiShippedVersion) {
         val version = shipped.version
         if (version in _uiState.value.tracking) return
+        if (auth.currentUser() == null) {
+            showMessage("Sign in to import versions")
+            return
+        }
         val all = (_uiState.value.list as? GitLabListState.Success)?.versions ?: return
         _uiState.update { it.copy(tracking = it.tracking + version) }
         viewModelScope.launch {
@@ -113,6 +119,10 @@ class GitLabReleasesViewModel(
 
     /** Imports every version that is not tracked yet. */
     fun trackAll() {
+        if (auth.currentUser() == null) {
+            showMessage("Sign in to import versions")
+            return
+        }
         val all = (_uiState.value.list as? GitLabListState.Success)?.versions ?: return
         val missing = all.filter { it.version !in _uiState.value.trackedVersions }.map { it.version }
         if (missing.isEmpty() || _uiState.value.tracking.isNotEmpty()) return

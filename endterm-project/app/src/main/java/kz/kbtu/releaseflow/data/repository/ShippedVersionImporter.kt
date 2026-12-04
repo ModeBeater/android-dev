@@ -93,6 +93,9 @@ class ShippedVersionImporter(
         /** The ProsperPay branch whose pipelines build and deploy the store flavor. */
         const val PRODUCTION_REF = "production"
 
+        /** Recorded as the actor of imported history lines. */
+        const val IMPORT_ACTOR = "GitLab import"
+
         /** The next version deployed on `platform` after this one, if any. */
         fun supersededBy(platform: Platform, shipped: CiShippedVersion, all: List<CiShippedVersion>): CiShippedVersion? {
             val mine = shipped.platforms[platform]?.deployedAt ?: return null
@@ -120,7 +123,7 @@ class ShippedVersionImporter(
             var last = createdAt
             fun add(stage: ReleaseStage, at: Long?, note: String) {
                 last = maxOf(last, at ?: last)
-                events += StageEvent(stage, last, note)
+                events += StageEvent(stage, last, note, actor = IMPORT_ACTOR)
             }
             if (ship == null) return events
             add(ReleaseStage.Building(pipeline.label), ship.buildJob?.startedAt ?: pipeline.createdAt, ship.buildJob?.name ?: "build job")

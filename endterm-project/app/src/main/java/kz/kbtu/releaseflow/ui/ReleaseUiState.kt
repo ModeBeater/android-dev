@@ -1,6 +1,7 @@
 package kz.kbtu.releaseflow.ui
 
 import kz.kbtu.releaseflow.data.repository.GitLabConfig
+import kz.kbtu.releaseflow.domain.model.AuthState
 import kz.kbtu.releaseflow.domain.model.ChecklistItem
 import kz.kbtu.releaseflow.domain.model.CiBranch
 import kz.kbtu.releaseflow.domain.model.Platform
@@ -129,10 +130,18 @@ data class ReleaseUiState(
     val processing: Set<String> = emptySet(),           // TrackUi.key of tracks waiting for CI / store
     val message: UiMessage? = null,
     val navigation: NavigationEvent? = null,
+    val auth: AuthState = AuthState.Loading,                // guest or signed-in user; decides what the UI offers
     val gitLab: GitLabConfig = GitLabConfig(),              // from Settings; decides what "Start build" offers
     val branches: BranchListState = BranchListState.Idle,   // recent branches for the "Start build" dialog
     val now: Long = System.currentTimeMillis(),
 ) {
+    /** Guests read; managing releases, CI and sync need an account. */
+    val isSignedIn: Boolean
+        get() = auth.isSignedIn
+
+    val userLabel: String?
+        get() = auth.profile?.label
+
     fun app(appId: Int): AppUi? = apps.firstOrNull { it.id == appId }
     fun release(releaseId: Int): ReleaseUi? = releases.firstOrNull { it.id == releaseId }
     fun isProcessing(track: TrackUi): Boolean = track.key in processing

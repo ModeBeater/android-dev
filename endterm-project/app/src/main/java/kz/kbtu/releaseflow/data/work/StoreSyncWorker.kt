@@ -59,9 +59,10 @@ class StoreSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
 
         // Second half of the job: every track that is building on a real GitLab pipeline gets
         // the pipeline's verdict applied — the same CheckCi step the user runs by hand.
+        // CI work needs an account: the GitLab tokens are the user's, and the history records who acted.
         var builds = 0
         var imported = 0
-        if (container.ciRepository.isConfigured()) {
+        if (container.ciRepository.isConfigured() && container.authRepository.currentUser() != null) {
             val apps = container.releaseRepository.apps().filter { it.hasCi }.associateBy { it.id }
             // New versions on the production branch become tracked releases (real history).
             for (app in apps.values) {
@@ -78,7 +79,7 @@ class StoreSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
                     val stage = track.stage as? ReleaseStage.Building ?: continue
                     if (CiPipeline.idFromLabel(stage.pipeline) == null) continue
                     try {
-                        val transition = container.releaseRepository.applyExternalAction(release.id, track.platform, TrackAction.CheckCi)
+                        val transition = container.releaseRepository.applyExternalAction(release.id, track.platform, TrackAction.CheckCi, actor = ACTOR)
                         if (transition.stage != stage) {
                             builds++
                             if (settings.notificationsEnabled) {
@@ -118,6 +119,8 @@ class StoreSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
     }
 
     companion object {
+        /** Recorded as the actor of history lines the worker writes. */
+        const val ACTOR = "sync worker"
         const val KEY_MANUAL = "manual"
         const val KEY_SUMMARY = "summary"
         const val KEY_CHANGED = "changed"

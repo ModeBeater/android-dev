@@ -8,12 +8,14 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import kz.kbtu.releaseflow.ReleaseFlowApplication
 import kz.kbtu.releaseflow.ui.screens.AddAppViewModel
 import kz.kbtu.releaseflow.ui.screens.AppDetailsViewModel
+import kz.kbtu.releaseflow.ui.screens.AuthViewModel
 import kz.kbtu.releaseflow.ui.screens.BuildLogViewModel
 import kz.kbtu.releaseflow.ui.screens.EditAppViewModel
 import kz.kbtu.releaseflow.ui.screens.EditReleaseViewModel
 import kz.kbtu.releaseflow.ui.screens.GitHubReleasesViewModel
 import kz.kbtu.releaseflow.ui.screens.GitLabReleasesViewModel
 import kz.kbtu.releaseflow.ui.screens.PipelineViewModel
+import kz.kbtu.releaseflow.ui.screens.ProfileViewModel
 import kz.kbtu.releaseflow.ui.screens.SettingsViewModel
 
 /**
@@ -24,10 +26,16 @@ import kz.kbtu.releaseflow.ui.screens.SettingsViewModel
 object AppViewModelProvider {
     val Factory = viewModelFactory {
         initializer {
-            ReleaseViewModel(container().releaseRepository, container().settingsRepository, container().ciRepository)
+            ReleaseViewModel(container().releaseRepository, container().settingsRepository, container().ciRepository, container().authRepository)
         }
         initializer {
-            AddAppViewModel(container().releaseRepository, container().storeRepository, container().settingsRepository)
+            AddAppViewModel(container().releaseRepository, container().storeRepository, container().settingsRepository, container().authRepository)
+        }
+        initializer {
+            AuthViewModel(container().authRepository)
+        }
+        initializer {
+            ProfileViewModel(container().authRepository)
         }
         initializer {
             AppDetailsViewModel(
@@ -37,28 +45,29 @@ object AppViewModelProvider {
                 container().settingsRepository,
                 container().ciRepository,
                 container().shippedVersionImporter,
+                container().authRepository,
             )
         }
         initializer {
             GitHubReleasesViewModel(this.createSavedStateHandle(), container().releaseRepository, container().storeRepository)
         }
         initializer {
-            EditAppViewModel(this.createSavedStateHandle(), container().releaseRepository)
+            EditAppViewModel(this.createSavedStateHandle(), container().releaseRepository, container().authRepository)
         }
         initializer {
-            EditReleaseViewModel(this.createSavedStateHandle(), container().releaseRepository)
+            EditReleaseViewModel(this.createSavedStateHandle(), container().releaseRepository, container().authRepository)
         }
         initializer {
             BuildLogViewModel(this.createSavedStateHandle(), container().releaseRepository, container().buildLogSocket)
         }
         initializer {
-            GitLabReleasesViewModel(this.createSavedStateHandle(), container().releaseRepository, container().ciRepository, container().shippedVersionImporter)
+            GitLabReleasesViewModel(this.createSavedStateHandle(), container().releaseRepository, container().ciRepository, container().shippedVersionImporter, container().authRepository)
         }
         initializer {
             PipelineViewModel(this.createSavedStateHandle(), container().releaseRepository, container().ciRepository)
         }
         initializer {
-            SettingsViewModel(container().settingsRepository, container().syncScheduler, container().releaseRepository, container().ciRepository)
+            SettingsViewModel(container().settingsRepository, container().syncScheduler, container().releaseRepository, container().ciRepository, container().authRepository)
         }
     }
 }

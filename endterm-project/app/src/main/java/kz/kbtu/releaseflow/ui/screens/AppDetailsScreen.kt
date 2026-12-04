@@ -70,6 +70,7 @@ fun AppDetailsScreen(
     onEdit: () -> Unit,
     onOpenGithub: () -> Unit,
     onOpenGitLab: () -> Unit,
+    onSignIn: () -> Unit,
     onDeleted: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: AppDetailsViewModel = viewModel(factory = AppViewModelProvider.Factory),
@@ -119,7 +120,19 @@ fun AppDetailsScreen(
                                 color = colors.textSecondary,
                             )
                         }
-                        LinkButton(text = "Edit", onClick = onEdit, trailingIcon = Icons.Default.KeyboardArrowRight)
+                        if (state.isSignedIn) LinkButton(text = "Edit", onClick = onEdit, trailingIcon = Icons.Default.KeyboardArrowRight)
+                    }
+                    if (!state.isSignedIn) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "You are browsing as a guest — releases can be viewed, not changed.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textSecondary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            LinkButton(text = "Sign in", onClick = onSignIn)
+                        }
                     }
                     local.message?.let { message ->
                         Spacer(modifier = Modifier.height(10.dp))
@@ -170,12 +183,12 @@ fun AppDetailsScreen(
                     } else {
                         KeyValueRow(
                             label = "GitHub",
-                            caption = "No repository linked",
-                            value = "Link",
+                            caption = if (state.isSignedIn) "No repository linked" else "No repository linked — sign in to link one",
+                            value = if (state.isSignedIn) "Link" else null,
                             valueColor = colors.accent,
                             icon = Icons.Default.Share,
                             iconTint = colors.textSecondary,
-                            onClick = { showLinkDialog = true },
+                            onClick = if (state.isSignedIn) ({ showLinkDialog = true }) else null,
                         )
                     }
                     Hairline()
@@ -206,11 +219,11 @@ fun AppDetailsScreen(
                         KeyValueRow(
                             label = "GitLab CI",
                             caption = "Not linked — builds are simulated",
-                            value = "Link",
+                            value = if (state.isSignedIn) "Link" else null,
                             valueColor = colors.accent,
                             icon = Icons.Default.Build,
                             iconTint = colors.textSecondary,
-                            onClick = onEdit,
+                            onClick = if (state.isSignedIn) onEdit else null,
                         )
                     }
                 }
@@ -233,32 +246,36 @@ fun AppDetailsScreen(
                 ReleaseCard(release = release, onClick = { onOpenRelease(release.id) }, showAppName = false)
             }
 
-            item {
-                Column {
-                    SectionHeader(title = "Danger zone")
-                    FlatCard {
-                        Text(
-                            text = "Deleting the app removes its releases, histories and checklists from the database (ON DELETE CASCADE).",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textTertiary,
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        DangerButton(text = "Delete app", onClick = { showDeleteDialog = true }, modifier = Modifier.fillMaxWidth())
+            if (state.isSignedIn) {
+                item {
+                    Column {
+                        SectionHeader(title = "Danger zone")
+                        FlatCard {
+                            Text(
+                                text = "Deleting the app removes its releases, histories and checklists from the database (ON DELETE CASCADE).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textTertiary,
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            DangerButton(text = "Delete app", onClick = { showDeleteDialog = true }, modifier = Modifier.fillMaxWidth())
+                        }
                     }
                 }
             }
             item { Spacer(modifier = Modifier.height(8.dp)) }
         }
 
-        AppFab(
-            text = "New release",
-            icon = Icons.Default.Add,
-            onClick = onNewRelease,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .navigationBarsPadding()
-                .padding(end = 20.dp, bottom = 20.dp),
-        )
+        if (state.isSignedIn) {
+            AppFab(
+                text = "New release",
+                icon = Icons.Default.Add,
+                onClick = onNewRelease,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = 20.dp, bottom = 20.dp),
+            )
+        }
     }
 
     if (showLinkDialog) {

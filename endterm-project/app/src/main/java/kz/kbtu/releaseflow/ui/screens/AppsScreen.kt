@@ -36,8 +36,9 @@ fun AppsScreen(
                 EmptyState(
                     icon = Icons.AutoMirrored.Filled.List,
                     title = "No apps yet",
-                    subtitle = "Add the apps your team ships to start tracking releases.",
-                    action = { PrimaryButton(text = "Add app", onClick = onAddApp) },
+                    subtitle = if (state.isSignedIn) "Add the apps your team ships to start tracking releases."
+                    else "Nothing is tracked on this device yet. Sign in to add the apps your team ships.",
+                    action = { PrimaryButton(text = if (state.isSignedIn) "Add app" else "Sign in to add an app", onClick = onAddApp) },
                 )
             }
         } else {
@@ -52,15 +53,17 @@ fun AppsScreen(
             }
         }
 
-        // Sits above the floating tab bar.
-        AppFab(
-            text = "New app",
-            icon = Icons.Default.Add,
-            onClick = onAddApp,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .navigationBarsPadding()
-                .padding(end = 20.dp, bottom = 92.dp),
-        )
+        // Sits above the floating tab bar; guests get the sign-in prompt through onAddApp instead.
+        if (state.isSignedIn) {
+            AppFab(
+                text = "New app",
+                icon = Icons.Default.Add,
+                onClick = onAddApp,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = 20.dp, bottom = 92.dp),
+            )
+        }
     }
 }

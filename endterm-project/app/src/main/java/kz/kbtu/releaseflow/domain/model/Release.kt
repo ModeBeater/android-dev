@@ -34,11 +34,12 @@ data class ChecklistItem(
     val done: Boolean = false,
 )
 
-/** One line of a track's history: the stage it entered and when. */
+/** One line of a track's history: the stage it entered, when, and who or what moved it there. */
 data class StageEvent(
     val stage: ReleaseStage,
     val at: Long,
     val note: String? = null,
+    val actor: String? = null,        // user's name/e-mail, "sync worker", "GitLab import"; null for the initial Draft
 )
 
 /**
@@ -68,9 +69,9 @@ data class PlatformTrack(
     val actions: List<TrackAction>
         get() = allowedActions(platform, stage)
 
-    /** A copy with one more stage in the history (used by the seed and by tests). */
-    fun advanced(to: ReleaseStage, at: Long, note: String? = null): PlatformTrack =
-        copy(history = history + StageEvent(to, at, note))
+    /** A copy with one more stage in the history (used by tests). */
+    fun advanced(to: ReleaseStage, at: Long, note: String? = null, actor: String? = null): PlatformTrack =
+        copy(history = history + StageEvent(to, at, note, actor))
 
     /**
      * Review cycles: duration from each `Submitted` to the next `Approved` / `Rejected`.

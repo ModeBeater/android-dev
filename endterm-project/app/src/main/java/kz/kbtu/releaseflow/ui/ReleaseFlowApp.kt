@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -25,6 +26,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import kotlinx.coroutines.launch
 import kz.kbtu.releaseflow.domain.model.Platform
 import kz.kbtu.releaseflow.domain.model.TrackAction
 import kz.kbtu.releaseflow.ui.components.AppSnackbarHost
@@ -45,8 +47,11 @@ import kz.kbtu.releaseflow.ui.screens.GitHubReleasesScreen
 import kz.kbtu.releaseflow.ui.screens.GitLabReleasesScreen
 import kz.kbtu.releaseflow.ui.screens.NewReleaseScreen
 import kz.kbtu.releaseflow.ui.screens.PipelineScreen
+import kz.kbtu.releaseflow.ui.screens.ProfileScreen
 import kz.kbtu.releaseflow.ui.screens.ReleaseScreen
 import kz.kbtu.releaseflow.ui.screens.SettingsScreen
+import kz.kbtu.releaseflow.ui.screens.SignInScreen
+import kz.kbtu.releaseflow.ui.screens.SignUpScreen
 import kz.kbtu.releaseflow.ui.screens.StatsScreen
 import kz.kbtu.releaseflow.ui.theme.ReleaseFlowTheme
 
@@ -92,6 +97,18 @@ fun ReleaseFlowApp(viewModel: ReleaseViewModel = viewModel(factory = AppViewMode
         viewModel.onNavigated(event.id)
     }
 
+    // Role gate: guests are sent to Sign in instead of a screen that changes data. The ViewModels
+    // check again on every write, so this is convenience, not the only lock.
+    val scope = rememberCoroutineScope()
+    fun navigateSignedIn(route: String) {
+        if (state.isSignedIn) {
+            navController.navigate(route)
+        } else {
+            scope.launch { snackbarHostState.showSnackbar("Sign in to continue") }
+            navController.navigate(Routes.SIGN_IN)
+        }
+    }
+
     val appIdArg = backStackEntry?.arguments?.getInt(Routes.APP_ID_ARG)
     val releaseIdArg = backStackEntry?.arguments?.getInt(Routes.RELEASE_ID_ARG)
     val releaseArg = releaseIdArg?.let { state.release(it) }
@@ -101,6 +118,9 @@ fun ReleaseFlowApp(viewModel: ReleaseViewModel = viewModel(factory = AppViewMode
         Routes.APPS -> "Apps"
         Routes.STATS -> "Statistics"
         Routes.SETTINGS -> "Settings"
+        Routes.SIGN_IN -> "Sign in"
+        Routes.SIGN_UP -> "Create account"
+        Routes.PROFILE -> "Profile"
         Routes.ADD_APP -> "New app"
         Routes.APP -> appArg?.name ?: "App"
         Routes.EDIT_APP -> "Edit app"
@@ -116,6 +136,8 @@ fun ReleaseFlowApp(viewModel: ReleaseViewModel = viewModel(factory = AppViewMode
     }
     // Where the screen came from — shown as a quiet line under the title on detail screens.
     val subtitle: String? = when (currentRoute) {
+        Routes.SIGN_IN, Routes.SIGN_UP -> "ReleaseFlow"
+        Routes.PROFILE -> state.userLabel ?: "Account"
         Routes.ADD_APP -> "Apps"
         Routes.APP -> "Apps"
         Routes.EDIT_APP -> appArg?.name ?: "App"
@@ -180,7 +202,7 @@ fun ReleaseFlowApp(viewModel: ReleaseViewModel = viewModel(factory = AppViewMode
                     AppsScreen(
                         state = state,
                         onOpenApp = { id -> navController.navigate(Routes.app(id)) },
-                        onAddApp = { navController.navigate(Routes.ADD_APP) },
+                        onAddApp = { navigateSignedIn(Routes.ADD_APP) },
                     )
                 }
 
@@ -189,7 +211,37 @@ fun ReleaseFlowApp(viewModel: ReleaseViewModel = viewModel(factory = AppViewMode
                 }
 
                 composable(Routes.SETTINGS) {
-                    SettingsScreen(onShowMessage = { text -> snackbarHostState.showSnackbar(text) })
+                    SettingsScreen(
+                        onShowMessage = { text -> snackbarHostState.showSnackbar(text) },
+                        onSignIn = { navController.navigate(Routes.SIGN_IN) },
+                        onCreateAccount = { navController.navigate(Routes.SIGN_UP) },
+                        onOpenProfile = { navController.navigate(Routes.PROFILE) },
+                    )
+                }
+
+                composable(Routes.SIGN_IN) {
+                    SignInScreen(
+                        onSignedIn = { navController.popBackStack(Routes.SIGN_IN, inclusive = true) },
+                        onCreateAccount = { navController.navigate(Routes.SIGN_UP) },
+                        onContinueAsGuest = { navController.popBackStack(Routes.SIGN_IN, inclusive = true) },
+                    )
+                }
+
+                composable(Routes.SIGN_UP) {
+                    SignUpScreen(
+                        // Back from the new account goes to where the user came from, not to the forms.
+                        onSignedUp = {
+                            if (!navController.popBackStack(Routes.SIGN_IN, inclusive = true)) navController.popBackStack()
+                        },
+                        onHaveAccount = { navController.popBackStack() },
+                    )
+                }
+
+                composable(Routes.PROFILE) {
+                    ProfileScreen(
+                        onSignedOut = { navController.popBackStack() },
+                        onShowMessage = { text -> snackbarHostState.showSnackbar(text) },
+                    )
                 }
 
                 composable(Routes.ADD_APP) {
@@ -212,8 +264,9 @@ fun ReleaseFlowApp(viewModel: ReleaseViewModel = viewModel(factory = AppViewMode
                         state = state,
                         appId = appId,
                         onOpenRelease = { id -> navController.navigate(Routes.release(id)) },
-                        onNewRelease = { navController.navigate(Routes.newRelease(appId)) },
-                        onEdit = { navController.navigate(Routes.editApp(appId)) },
+                        onNewRelease = { navigateSignedIn(Routes.newRelease(appId)) },
+                        onEdit = { navigateSignedIn(Routes.editApp(appId)) },
+                        onSignIn = { navController.navigate(Routes.SIGN_IN) },
                         onOpenGithub = { navController.navigate(Routes.github(appId)) },
                         onOpenGitLab = { navController.navigate(Routes.gitlab(appId)) },
                         onDeleted = {
@@ -287,7 +340,8 @@ fun ReleaseFlowApp(viewModel: ReleaseViewModel = viewModel(factory = AppViewMode
                         onOpenChecklist = { navController.navigate(Routes.checklist(releaseId)) },
                         onOpenLog = { platform -> navController.navigate(Routes.buildLog(releaseId, platform)) },
                         onOpenPipeline = { platform -> navController.navigate(Routes.pipeline(releaseId, platform)) },
-                        onEdit = { navController.navigate(Routes.editRelease(releaseId)) },
+                        onEdit = { navigateSignedIn(Routes.editRelease(releaseId)) },
+                        onSignIn = { navController.navigate(Routes.SIGN_IN) },
                         onDelete = {
                             // Leave the screen first, then delete; the lists behind it update through the Flow.
                             navController.popBackStack()

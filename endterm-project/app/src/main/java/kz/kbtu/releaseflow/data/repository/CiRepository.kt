@@ -8,6 +8,7 @@ import kz.kbtu.releaseflow.data.remote.GitLabApi
 import kz.kbtu.releaseflow.data.remote.GitLabJobDto
 import kz.kbtu.releaseflow.data.remote.GitLabPipelineDto
 import kz.kbtu.releaseflow.data.remote.Network
+import kz.kbtu.releaseflow.data.remote.retryOnNetwork
 import kz.kbtu.releaseflow.data.remote.PipelineVariable
 import kz.kbtu.releaseflow.domain.model.CiBranch
 import kz.kbtu.releaseflow.domain.model.CiJob
@@ -203,9 +204,9 @@ class GitLabCiRepository(private val settings: SettingsRepository) : CiRepositor
             ?: buildNumberArgRegex.find(log)?.groupValues?.get(1)      // "$ flutter build ios … --build-number 61"
     }
 
-    /** Turns transport and HTTP errors into one readable [CiException]. */
-    private inline fun <T> call(block: () -> T): T = try {
-        block()
+    /** Retries transient failures, then turns transport and HTTP errors into one readable [CiException]. */
+    private suspend fun <T> call(block: suspend () -> T): T = try {
+        retryOnNetwork { block() }
     } catch (e: HttpException) {
         val hint = when (e.code()) {
             401 -> "token is invalid or expired"

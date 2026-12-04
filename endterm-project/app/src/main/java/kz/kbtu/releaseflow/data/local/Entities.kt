@@ -68,6 +68,7 @@ data class StageEventEntity(
     val detail: String? = null,
     val extra: String? = null,
     val note: String? = null,
+    val actor: String? = null,     // v3: who moved the track (user label, "sync worker", "GitLab import")
 )
 
 @Entity(

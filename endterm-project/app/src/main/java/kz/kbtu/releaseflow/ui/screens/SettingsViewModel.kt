@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kz.kbtu.releaseflow.data.auth.AuthRepository
 import kz.kbtu.releaseflow.data.repository.CiException
 import kz.kbtu.releaseflow.data.repository.CiRepository
 import kz.kbtu.releaseflow.data.repository.GitLabConfig
@@ -18,9 +19,11 @@ import kz.kbtu.releaseflow.data.repository.Settings
 import kz.kbtu.releaseflow.data.repository.SettingsRepository
 import kz.kbtu.releaseflow.data.work.StoreSyncWorker
 import kz.kbtu.releaseflow.data.work.SyncScheduler
+import kz.kbtu.releaseflow.domain.model.AuthState
 import kz.kbtu.releaseflow.ui.UiMessage
 
 data class SettingsUiState(
+    val auth: AuthState = AuthState.Loading,
     val settings: Settings = Settings(),
     val manualState: WorkInfo.State? = null,        // the "Sync now" request
     val manualResult: String? = null,               // its output data (summary) when finished
@@ -41,6 +44,9 @@ data class SettingsUiState(
 
     val isSyncing: Boolean
         get() = manualState == WorkInfo.State.RUNNING || manualState == WorkInfo.State.ENQUEUED
+
+    val isSignedIn: Boolean
+        get() = auth.isSignedIn
 }
 
 /**
@@ -53,6 +59,7 @@ class SettingsViewModel(
     private val syncScheduler: SyncScheduler,
     private val releaseRepository: ReleaseRepository,
     private val ciRepository: CiRepository,
+    private val authRepository: AuthRepository,
 ) : ViewModel() {
 
     private val local = MutableStateFlow(SettingsUiState())
@@ -61,9 +68,11 @@ class SettingsViewModel(
         settingsRepository.settings,
         syncScheduler.manualStatus,
         syncScheduler.periodicStatus,
+        authRepository.state,
         local,
-    ) { settings, manual, periodic, localState ->
+    ) { settings, manual, periodic, auth, localState ->
         localState.copy(
+            auth = auth,
             settings = settings,
             manualState = manual?.state,
             manualResult = manual?.outputData?.getString(StoreSyncWorker.KEY_SUMMARY),
@@ -122,10 +131,10 @@ class SettingsViewModel(
         local.update { it.copy(gitLabTesting = false, gitLabTestResult = result) }
     }
 
-    fun resetDemoData() = viewModelScope.launch {
+    fun clearLocalData() = viewModelScope.launch {
         local.update { it.copy(resetting = true) }
-        releaseRepository.resetToSample()
-        local.update { it.copy(resetting = false, message = UiMessage(System.nanoTime(), "Demo data restored")) }
+        releaseRepository.clearAll()
+        local.update { it.copy(resetting = false, message = UiMessage(System.nanoTime(), "Local data deleted")) }
     }
 
     fun onMessageShown(id: Long) = local.update { if (it.message?.id == id) it.copy(message = null) else it }

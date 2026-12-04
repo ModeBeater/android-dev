@@ -26,6 +26,16 @@ val localProperties = Properties().apply {
 
 fun localProperty(key: String): String = (localProperties.getProperty(key) ?: "").trim()
 
+/*
+ * Firebase Authentication needs app/google-services.json (Firebase console → project settings →
+ * Android app). The plugin is applied only when the file is there, so the project still builds
+ * without it: the app then runs in guest mode and says that sign-in is not configured.
+ */
+val hasGoogleServices = file("google-services.json").exists()
+if (hasGoogleServices) {
+    apply(plugin = libs.plugins.google.services.get().pluginId)
+}
+
 android {
     namespace = "kz.kbtu.releaseflow"
     compileSdk = 35
@@ -34,8 +44,8 @@ android {
         applicationId = "kz.kbtu.releaseflow"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "2.0"
+        versionCode = 3
+        versionName = "2.1"
 
         buildConfigField("String", "GITLAB_HOST", "\"${localProperty("gitlab.host")}\"")
         buildConfigField("String", "GITLAB_TOKEN", "\"${localProperty("gitlab.token")}\"")
@@ -105,6 +115,11 @@ dependencies {
 
     // App icons from the App Store.
     implementation(libs.coil.compose)
+
+    // Authentication: Firebase Auth; the play-services bridge turns its Tasks into suspend calls.
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.auth)
+    implementation(libs.kotlinx.coroutines.play.services)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

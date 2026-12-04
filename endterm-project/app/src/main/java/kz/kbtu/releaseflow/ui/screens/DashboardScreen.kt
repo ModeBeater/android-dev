@@ -4,6 +4,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
@@ -18,6 +21,7 @@ import kz.kbtu.releaseflow.ui.components.AttentionRow
 import kz.kbtu.releaseflow.ui.components.FlatCard
 import kz.kbtu.releaseflow.ui.components.GroupedCard
 import kz.kbtu.releaseflow.ui.components.KpiTile
+import kz.kbtu.releaseflow.ui.components.PrimaryButton
 import kz.kbtu.releaseflow.ui.components.PageListPadding
 import kz.kbtu.releaseflow.ui.components.ReleaseCard
 import kz.kbtu.releaseflow.ui.components.SectionHeader
@@ -47,6 +51,27 @@ fun DashboardScreen(
         contentPadding = PageListPadding,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (state.loaded && state.apps.isEmpty()) {
+            // First launch: nothing is seeded, the data comes from the user and the APIs.
+            item {
+                FlatCard {
+                    Text(text = "Nothing tracked yet", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = if (state.isSignedIn) {
+                            "Add the apps your team ships: the App Store lookup fills in the listing, a linked GitLab project imports " +
+                                "the versions that went through production, a GitHub repository offers its releases."
+                        } else {
+                            "This device has no apps yet. Sign in from the Settings tab to add the apps your team ships."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    PrimaryButton(text = if (state.isSignedIn) "Add your first app" else "Open Apps", onClick = onOpenApps, modifier = Modifier.fillMaxWidth())
+                }
+            }
+        }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 KpiTile(

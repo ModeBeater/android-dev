@@ -20,6 +20,10 @@ object Routes {
 
     const val ADD_APP = "apps/new"
 
+    const val SIGN_IN = "auth/sign-in"
+    const val SIGN_UP = "auth/sign-up"
+    const val PROFILE = "profile"
+
     const val APP_ID_ARG = "appId"
     const val APP = "app/{$APP_ID_ARG}"
     fun app(appId: Int) = "app/$appId"

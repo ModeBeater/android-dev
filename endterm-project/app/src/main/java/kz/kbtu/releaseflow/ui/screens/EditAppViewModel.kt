@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kz.kbtu.releaseflow.data.auth.AuthRepository
 import kz.kbtu.releaseflow.data.repository.ReleaseRepository
 import kz.kbtu.releaseflow.ui.navigation.Routes
 
@@ -53,6 +54,7 @@ data class EditAppUiState(
 class EditAppViewModel(
     savedStateHandle: SavedStateHandle,
     private val repository: ReleaseRepository,
+    private val auth: AuthRepository,
 ) : ViewModel() {
 
     val appId: Int = checkNotNull(savedStateHandle[Routes.APP_ID_ARG])
@@ -89,6 +91,10 @@ class EditAppViewModel(
     fun save() {
         val state = _uiState.value
         if (!state.canSave) return
+        if (auth.currentUser() == null) {
+            _uiState.update { it.copy(error = "Sign in to edit apps") }
+            return
+        }
         _uiState.update { it.copy(saving = true) }
         viewModelScope.launch {
             try {

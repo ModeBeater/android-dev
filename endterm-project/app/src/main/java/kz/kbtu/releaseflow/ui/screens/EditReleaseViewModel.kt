@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kz.kbtu.releaseflow.data.auth.AuthRepository
 import kz.kbtu.releaseflow.data.repository.ReleaseRepository
 import kz.kbtu.releaseflow.domain.util.isoDateText
 import kz.kbtu.releaseflow.domain.util.parseIsoDate
@@ -39,6 +40,7 @@ data class EditReleaseUiState(
 class EditReleaseViewModel(
     savedStateHandle: SavedStateHandle,
     private val repository: ReleaseRepository,
+    private val auth: AuthRepository,
 ) : ViewModel() {
 
     val releaseId: Int = checkNotNull(savedStateHandle[Routes.RELEASE_ID_ARG])
@@ -73,6 +75,10 @@ class EditReleaseViewModel(
     fun save() {
         val state = _uiState.value
         if (!state.canSave) return
+        if (auth.currentUser() == null) {
+            _uiState.update { it.copy(error = "Sign in to edit releases") }
+            return
+        }
         _uiState.update { it.copy(saving = true) }
         viewModelScope.launch {
             try {

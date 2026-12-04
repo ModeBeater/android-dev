@@ -1,6 +1,8 @@
 package kz.kbtu.releaseflow.di
 
 import android.content.Context
+import kz.kbtu.releaseflow.data.auth.AuthRepository
+import kz.kbtu.releaseflow.data.auth.FirebaseAuthRepository
 import kz.kbtu.releaseflow.data.local.ReleaseDatabase
 import kz.kbtu.releaseflow.data.remote.BuildLogSocket
 import kz.kbtu.releaseflow.data.remote.Network
@@ -26,6 +28,7 @@ import kz.kbtu.releaseflow.domain.service.SimulatedStoreGateway
  * CI gateway was replaced by [CiStoreGateway] over the real GitLab API.
  */
 interface AppContainer {
+    val authRepository: AuthRepository
     val releaseRepository: ReleaseRepository
     val storeRepository: StoreRepository
     val settingsRepository: SettingsRepository
@@ -38,6 +41,8 @@ interface AppContainer {
 class DefaultAppContainer(context: Context) : AppContainer {
 
     private val appContext = context.applicationContext
+
+    override val authRepository: AuthRepository by lazy { FirebaseAuthRepository(appContext) }
 
     override val releaseRepository: ReleaseRepository by lazy {
         OfflineReleaseRepository(

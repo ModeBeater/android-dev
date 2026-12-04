@@ -11,7 +11,6 @@ import kz.kbtu.releaseflow.data.local.ChecklistItemEntity
 import kz.kbtu.releaseflow.data.local.ReleaseDao
 import kz.kbtu.releaseflow.data.local.toDomain
 import kz.kbtu.releaseflow.data.local.toEntity
-import kz.kbtu.releaseflow.domain.SampleData
 import kz.kbtu.releaseflow.domain.model.MobileApp
 import kz.kbtu.releaseflow.domain.model.Platform
 import kz.kbtu.releaseflow.domain.model.Release
@@ -35,7 +34,7 @@ class OfflineReleaseRepository(
     private val gateway: StoreGateway,
 ) : ReleaseRepository {
 
-    /** Becomes true once [seedIfEmpty] ran, so the UI never sees an empty database before the seed. */
+    /** Becomes true once [open] ran, so the UI shows a spinner, not an empty list, while the database opens. */
     private val ready = MutableStateFlow(false)
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -166,52 +165,39 @@ class OfflineReleaseRepository(
 
     // ---- workflow -------------------------------------------------------------------
 
-    override suspend fun applyAction(releaseId: Int, platform: Platform, action: TrackAction, percent: Int?): ReleaseStage {
+    override suspend fun applyAction(releaseId: Int, platform: Platform, action: TrackAction, percent: Int?, actor: String?): ReleaseStage {
         val release = requireNotNull(release(releaseId)) { "Unknown release" }
         val transition = service.transition(release, platform, action, percent)
         val track = requireNotNull(release.track(platform))
-        dao.insertEvent(StageEvent(transition.stage, service.now(), transition.note).toEntity(track.id))
+        dao.insertEvent(StageEvent(transition.stage, service.now(), transition.note, actor).toEntity(track.id))
         return transition.stage
     }
 
-    override suspend fun startBuild(releaseId: Int, platform: Platform, ref: String?, trigger: Boolean): Transition {
+    override suspend fun startBuild(releaseId: Int, platform: Platform, ref: String?, trigger: Boolean, actor: String?): Transition {
         val release = requireNotNull(release(releaseId)) { "Unknown release" }
         val app = requireNotNull(app(release.appId)) { "Unknown app" }
         val transition = service.startBuild(app, release, platform, ref, trigger, gateway)
         val track = requireNotNull(release.track(platform))
-        dao.insertEvent(StageEvent(transition.stage, service.now(), transition.note).toEntity(track.id))
+        dao.insertEvent(StageEvent(transition.stage, service.now(), transition.note, actor).toEntity(track.id))
         return transition
     }
 
-    override suspend fun applyExternalAction(releaseId: Int, platform: Platform, action: TrackAction): Transition {
+    override suspend fun applyExternalAction(releaseId: Int, platform: Platform, action: TrackAction, actor: String?): Transition {
         val release = requireNotNull(release(releaseId)) { "Unknown release" }
         val app = requireNotNull(app(release.appId)) { "Unknown app" }
         val transition = service.askGateway(app, release, platform, action, gateway)
         val track = requireNotNull(release.track(platform))
         if (transition.stage != track.stage) {
-            dao.insertEvent(StageEvent(transition.stage, service.now(), transition.note).toEntity(track.id))
+            dao.insertEvent(StageEvent(transition.stage, service.now(), transition.note, actor).toEntity(track.id))
         }
         return transition
     }
 
     // ---- lifecycle --------------------------------------------------------------------
 
-    override suspend fun seedIfEmpty() {
-        if (dao.appCount() == 0) insertSample()
+    override suspend fun open() {
         ready.value = true
     }
 
-    override suspend fun resetToSample() {
-        dao.deleteAllApps()   // cascades to every other table
-        insertSample()
-    }
-
-    private suspend fun insertSample() {
-        val now = service.now()
-        val ids = SampleData.apps.associate { app -> app.name to dao.insertApp(app.toEntity()).toInt() }
-        for ((appName, releases) in SampleData.releases(service, now)) {
-            val appId = ids.getValue(appName)
-            for (release in releases) dao.insertReleaseGraph(release.copy(appId = appId))
-        }
-    }
+    override suspend fun clearAll() = dao.deleteAllApps()   // ON DELETE CASCADE empties every other table
 }

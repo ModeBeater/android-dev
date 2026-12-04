@@ -66,19 +66,21 @@ interface ReleaseRepository {
     suspend fun addChecklistItem(releaseId: Int, title: String, platform: Platform?)
 
     // ---- workflow ----------------------------------------------------------------
+    // `actor` is recorded in the history: the signed-in user's label, "sync worker", "GitLab import".
+
     /** Synchronous workflow step (submit, release, rollout…); returns the new stage. */
-    suspend fun applyAction(releaseId: Int, platform: Platform, action: TrackAction, percent: Int? = null): ReleaseStage
+    suspend fun applyAction(releaseId: Int, platform: Platform, action: TrackAction, percent: Int? = null, actor: String? = null): ReleaseStage
 
     /** Starts a build: a real GitLab pipeline for apps with a CI project, the simulation otherwise. */
-    suspend fun startBuild(releaseId: Int, platform: Platform, ref: String?, trigger: Boolean): Transition
+    suspend fun startBuild(releaseId: Int, platform: Platform, ref: String?, trigger: Boolean, actor: String? = null): Transition
 
     /** Step that asks CI or the store — suspends while the request is in flight. */
-    suspend fun applyExternalAction(releaseId: Int, platform: Platform, action: TrackAction): Transition
+    suspend fun applyExternalAction(releaseId: Int, platform: Platform, action: TrackAction, actor: String? = null): Transition
 
     // ---- lifecycle ---------------------------------------------------------------
-    /** Inserts the demo data when the database is empty, then opens [data]. */
-    suspend fun seedIfEmpty()
+    /** Opens [data]; the database starts empty — there is no demo seed, everything comes from the user and the APIs. */
+    suspend fun open()
 
-    /** Drops everything and inserts the demo data again. */
-    suspend fun resetToSample()
+    /** Deletes every app with its releases, history, checklists and cached listings. */
+    suspend fun clearAll()
 }

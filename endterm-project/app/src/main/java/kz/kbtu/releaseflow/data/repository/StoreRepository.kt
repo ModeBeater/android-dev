@@ -3,6 +3,7 @@ package kz.kbtu.releaseflow.data.repository
 import kz.kbtu.releaseflow.data.remote.GitHubApi
 import kz.kbtu.releaseflow.data.remote.GitHubReleaseDto
 import kz.kbtu.releaseflow.data.remote.ItunesApi
+import kz.kbtu.releaseflow.data.remote.retryOnNetwork
 import kz.kbtu.releaseflow.data.remote.ItunesAppDto
 import kz.kbtu.releaseflow.domain.model.GitHubRelease
 import kz.kbtu.releaseflow.domain.model.MobileApp
@@ -47,14 +48,14 @@ class NetworkStoreRepository(
 ) : StoreRepository {
 
     override suspend fun lookup(bundleId: String, country: String): StoreLookup {
-        val response = itunesApi.lookup(bundleId.trim(), country)
+        val response = retryOnNetwork { itunesApi.lookup(bundleId.trim(), country) }
         val dto = response.results.firstOrNull() ?: return StoreLookup.NotFound
         return StoreLookup.Found(dto.toListing(appId = 0, previousVersion = null, fetchedAt = System.currentTimeMillis()))
     }
 
     override suspend fun refreshListing(app: MobileApp, country: String): StoreRefresh {
         if (app.bundleId.isBlank()) return StoreRefresh.NotFound
-        val dto = itunesApi.lookup(app.bundleId, country).results.firstOrNull() ?: return StoreRefresh.NotFound
+        val dto = retryOnNetwork { itunesApi.lookup(app.bundleId, country) }.results.firstOrNull() ?: return StoreRefresh.NotFound
         val previous = releaseRepository.listing(app.id)
         val listing = dto.toListing(appId = app.id, previousVersion = previous?.version, fetchedAt = System.currentTimeMillis())
         releaseRepository.saveListing(listing)
@@ -67,7 +68,7 @@ class NetworkStoreRepository(
 
     override suspend fun gitHubReleases(repo: String): List<GitHubRelease> {
         val (owner, name) = repo.trim().trim('/').split('/').also { require(it.size == 2) { "Repository must look like owner/name" } }
-        return gitHubApi.releases(owner, name)
+        return retryOnNetwork { gitHubApi.releases(owner, name) }
             .map { it.toDomain() }
             .sortedByDescending { it.publishedAt ?: 0L }
     }

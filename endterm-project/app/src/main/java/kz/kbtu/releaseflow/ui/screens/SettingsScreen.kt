@@ -44,6 +44,8 @@ import kz.kbtu.releaseflow.data.work.Notifications as AppNotifications
 import kz.kbtu.releaseflow.domain.util.ageText
 import kz.kbtu.releaseflow.domain.util.dateTimeText
 import kz.kbtu.releaseflow.ui.AppViewModelProvider
+import kz.kbtu.releaseflow.ui.components.AppMonogram
+import kz.kbtu.releaseflow.ui.components.AppPill
 import kz.kbtu.releaseflow.ui.components.AppSwitch
 import kz.kbtu.releaseflow.ui.components.AppTextField
 import kz.kbtu.releaseflow.ui.components.ConfirmDialog
@@ -62,18 +64,24 @@ import kz.kbtu.releaseflow.ui.theme.ReleaseFlowTheme
 /**
  * Settings tab: the DataStore preferences (sync, interval, notifications, store country),
  * what WorkManager is doing with them (status of the periodic and the manual request),
- * and housekeeping (reset the demo data). Every switch writes to DataStore and the screen
+ * and housekeeping (delete the local data). The account card on top is the entry to sign-in,
+ * sign-up and the profile; sync and the CI integration are locked for guests. Every switch writes to DataStore and the screen
  * re-renders from its Flow — there is no local copy of the settings.
  */
 @Composable
 fun SettingsScreen(
     onShowMessage: suspend (String) -> Unit,
+    onSignIn: () -> Unit,
+    onCreateAccount: () -> Unit,
+    onOpenProfile: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel = viewModel(factory = AppViewModelProvider.Factory),
 ) {
     val colors = ReleaseFlowTheme.colors
     val ui by viewModel.uiState.collectAsStateWithLifecycle()
     val settings = ui.settings
+    val signedIn = ui.isSignedIn
+    val user = ui.auth.profile
     val context = LocalContext.current
     var showResetDialog by rememberSaveable { mutableStateOf(false) }
 
@@ -99,13 +107,54 @@ fun SettingsScreen(
     ) {
         item {
             Column {
+                SectionHeader(title = "Account")
+                if (user != null) {
+                    FlatCard(padding = PaddingValues(0.dp), onClick = onOpenProfile) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AppMonogram(monogram = user.monogram)
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(text = user.displayName ?: user.email, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                                Text(
+                                    text = if (user.displayName != null) user.email else "Signed in · tap to open the profile",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.textSecondary,
+                                )
+                            }
+                            AppPill(label = if (user.emailVerified) "verified" else "unverified", color = if (user.emailVerified) colors.success else colors.warning, dense = true)
+                        }
+                    }
+                } else {
+                    FlatCard {
+                        Text(text = "Guest", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                        Text(
+                            text = "Browsing and the public lookups work without an account. Sign in to manage releases, " +
+                                "use the GitLab integration and the background sync, and to see your profile.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary,
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PrimaryButton(text = "Sign in", onClick = onSignIn, modifier = Modifier.weight(1f))
+                            SecondaryButton(text = "Create account", onClick = onCreateAccount, modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Column {
                 SectionHeader(title = "Store sync")
                 FlatCard(padding = PaddingValues(0.dp)) {
                     KeyValueRow(
                         label = "Check the App Store in the background",
-                        caption = "WorkManager · needs network, battery not low",
+                        caption = if (signedIn) "WorkManager · needs network, battery not low" else "WorkManager · sign in to change",
                         icon = Icons.Default.Refresh,
-                        trailing = { AppSwitch(checked = settings.syncEnabled, onCheckedChange = viewModel::setSyncEnabled) },
+                        trailing = { AppSwitch(checked = settings.syncEnabled, onCheckedChange = viewModel::setSyncEnabled, enabled = signedIn) },
                     )
                     Hairline()
                     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -115,7 +164,7 @@ fun SettingsScreen(
                             options = Settings.intervals,
                             selected = settings.syncIntervalMinutes,
                             label = { intervalLabel(it) },
-                            onSelect = viewModel::setSyncInterval,
+                            onSelect = { if (signedIn) viewModel.setSyncInterval(it) },
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
@@ -171,7 +220,7 @@ fun SettingsScreen(
                         else -> "Sync now"
                     },
                     onClick = viewModel::syncNow,
-                    enabled = !ui.isSyncing,
+                    enabled = !ui.isSyncing && signedIn,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(modifier = Modifier.height(8.dp))
@@ -210,6 +259,21 @@ fun SettingsScreen(
             }
         }
 
+        if (!signedIn) {
+            item {
+                Column {
+                    SectionHeader(title = "GitLab CI")
+                    FlatCard {
+                        Text(
+                            text = "The CI integration uses your own GitLab tokens — sign in to configure it. Builds of linked apps are followed on the real pipeline; everything else stays simulated.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary,
+                        )
+                        LinkButton(text = "Sign in", onClick = onSignIn, modifier = Modifier.padding(top = 4.dp))
+                    }
+                }
+            }
+        } else {
         item {
             Column {
                 SectionHeader(title = "GitLab CI")
@@ -286,22 +350,24 @@ fun SettingsScreen(
                 }
             }
         }
+        }
 
         item {
             Column {
                 SectionHeader(title = "Data")
                 FlatCard {
                     Text(
-                        text = "Everything you see is stored in a local Room database (SQLite) and survives restarts. " +
-                            "Reset drops it and inserts the demo apps and releases again.",
+                        text = "Everything you see is stored in a local Room database (SQLite) and survives restarts; " +
+                            "schema changes run through migrations, so updates keep your data. There is no demo data: " +
+                            "apps come from you, releases from you and from the GitHub / GitLab imports.",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textSecondary,
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     SecondaryButton(
-                        text = if (ui.resetting) "Resetting…" else "Reset demo data",
+                        text = if (ui.resetting) "Deleting…" else "Delete all local data",
                         onClick = { showResetDialog = true },
-                        enabled = !ui.resetting,
+                        enabled = !ui.resetting && signedIn,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -312,9 +378,11 @@ fun SettingsScreen(
             Column {
                 SectionHeader(title = "About")
                 FlatCard(padding = PaddingValues(0.dp)) {
-                    KeyValueRow(label = "ReleaseFlow", caption = "KBTU · Mobile Programming · endterm project", value = "2.0", mono = true, valueColor = colors.textSecondary)
+                    KeyValueRow(label = "ReleaseFlow", caption = "KBTU · Mobile Programming · endterm project", value = "2.1", mono = true, valueColor = colors.textSecondary)
                     Hairline()
-                    KeyValueRow(label = "Persistence", caption = "Room (6 tables) + Preferences DataStore")
+                    KeyValueRow(label = "Accounts", caption = "Firebase Authentication · guest and signed-in roles")
+                    Hairline()
+                    KeyValueRow(label = "Persistence", caption = "Room (6 tables, migrations) + Preferences DataStore")
                     Hairline()
                     KeyValueRow(label = "Network", caption = "Retrofit + kotlinx.serialization · iTunes Lookup, GitHub REST, GitLab CI API · OkHttp WebSocket")
                     Hairline()
@@ -328,12 +396,12 @@ fun SettingsScreen(
 
     if (showResetDialog) {
         ConfirmDialog(
-            title = "Reset demo data?",
-            text = "All apps and releases you added will be deleted and the five demo apps restored.",
-            confirmLabel = "Reset",
+            title = "Delete all local data?",
+            text = "Every app, release, history, checklist and cached store listing on this device will be removed. Your account is not affected. There is no undo.",
+            confirmLabel = "Delete",
             onConfirm = {
                 showResetDialog = false
-                viewModel.resetDemoData()
+                viewModel.clearLocalData()
             },
             onDismiss = { showResetDialog = false },
         )

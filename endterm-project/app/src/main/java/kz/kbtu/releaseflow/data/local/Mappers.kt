@@ -48,10 +48,10 @@ fun stageFromColumns(stage: String, detail: String?, extra: String?): ReleaseSta
 
 fun StageEvent.toEntity(trackId: Int): StageEventEntity {
     val (stage, detail, extra) = stage.toColumns()
-    return StageEventEntity(trackId = trackId, at = at, stage = stage, detail = detail, extra = extra, note = note)
+    return StageEventEntity(trackId = trackId, at = at, stage = stage, detail = detail, extra = extra, note = note, actor = actor)
 }
 
-fun StageEventEntity.toDomain(): StageEvent = StageEvent(stageFromColumns(stage, detail, extra), at, note)
+fun StageEventEntity.toDomain(): StageEvent = StageEvent(stageFromColumns(stage, detail, extra), at, note, actor)
 
 // ---- apps ----------------------------------------------------------------------
 

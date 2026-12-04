@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kz.kbtu.releaseflow.data.auth.AuthRepository
 import kz.kbtu.releaseflow.data.repository.ReleaseRepository
 import kz.kbtu.releaseflow.data.repository.SettingsRepository
 import kz.kbtu.releaseflow.data.repository.StoreLookup
@@ -51,6 +52,7 @@ class AddAppViewModel(
     private val releaseRepository: ReleaseRepository,
     private val storeRepository: StoreRepository,
     private val settingsRepository: SettingsRepository,
+    private val auth: AuthRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AddAppUiState())
@@ -98,6 +100,10 @@ class AddAppViewModel(
     fun save() {
         val state = _uiState.value
         if (!state.canSave) return
+        if (auth.currentUser() == null) {
+            _uiState.update { it.copy(message = UiMessage(System.nanoTime(), "Sign in to add apps")) }
+            return
+        }
         _uiState.update { it.copy(saving = true) }
         viewModelScope.launch {
             try {
